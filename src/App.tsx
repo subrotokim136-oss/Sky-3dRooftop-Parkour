@@ -1,0 +1,1010 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CareerWorldsModal } from './components/CareerWorldsModal';
+import { CapturedModal } from './components/CapturedModal';
+import { ChampionshipModal } from './components/ChampionshipModal';
+import { DailyRewardModal } from './components/DailyRewardModal';
+import { GameHud } from './components/GameHud';
+import {
+  LOADING_SCREEN_ARTWORK_URL,
+  LoadingScreen,
+} from './components/LoadingScreen';
+import { LobbySettingsModal } from './components/LobbySettingsModal';
+import { PauseSettingsModal } from './components/PauseSettingsModal';
+import { SkinShopModal } from './components/SkinShopModal';
+import { TitleScreen } from './components/TitleScreen';
+import { VictoryModal } from './components/VictoryModal';
+import { WorldTourModal } from './components/WorldTourModal';
+import {
+  CAREER_STAGES_PER_WORLD,
+  CAREER_TOTAL_STAGES,
+  CAREER_WORLDS_100,
+  type CareerWorldStagesMap,
+  careerStageToGlobalIndex,
+  countTotalUnlockedCareerStages,
+  tryUnlockCareerWorldWithCoins,
+} from './game/careerData';
+import {
+  type ChampionshipTournamentState,
+  computeChampionshipOverallStandings,
+  createEmptyChampionshipTournament,
+  recordChampionshipRoundResult,
+} from './game/championshipScoring';
+import { ParkourGameEngine } from './game/gameEngine';
+import {
+  initializePlaygamaBridge,
+  notifyPlaygamaGameReady,
+  showRaceEndAd,
+} from './game/playgamaBridge';
+import { getSkinById } from './game/skinsData';
+import {
+  runStartupLoadPipeline,
+  type StartupLoadSnapshot,
+} from './game/startupLoader';
+import type {
+  AudioSettings,
+  CameraMode,
+  GameMode,
+  GraphicsQuality,
+  HudSnapshot,
+} from './game/types';
+import { getWorldTourCity } from './game/worldTourData';
+import { getWorldConfig } from './game/worldsData';
+
+const STORAGE_WALLET_COINS = 'sunlit_dash_wallet_coins';
+const STORAGE_WT_UNLOCKED_CITY = 'sunlit_dash_wt_unlocked_city';
+const STORAGE_WT_STARS = 'sunlit_dash_wt_stars';
+const STORAGE_OWNED_SKINS = 'sunlit_dash_owned_skins';
+const STORAGE_EQUIPPED_SKIN = 'sunlit_dash_equipped_skin';
+const STORAGE_CAREER_UNLOCKED_STAGE = 'sunlit_dash_career_stage';
+const STORAGE_CAREER_WORLD_STAGES = 'sunlit_dash_career_world_stages';
+const STORAGE_CHAMPIONSHIP_ROUND = 'sunlit_dash_champ_round';
+const STORAGE_CHAMPIONSHIP_CUPS = 'sunlit_dash_champ_cups';
+const STORAGE_CHAMPIONSHIP_TOURNAMENT = 'sunlit_dash_champ_tournament';
+const STORAGE_BEST_ENDLESS = 'sunlit_dash_best_endless';
+const STORAGE_BEST_ENDLESS_SCORE = 'sunlit_dash_best_endless_score';
+const STORAGE_DAILY_SPIN_DATE = 'sunlit_dash_daily_spin_date';
+const STORAGE_DAILY_SPIN_REWARD = 'sunlit_dash_daily_spin_reward';
+
+type ActiveModal =
+  | 'none'
+  | 'world_tour'
+  | 'championship'
+  | 'career_100'
+  | 'skin_shop'
+  | 'settings'
+  | 'daily_reward';
+
+function getTodayKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function readStoredNumber(key: string, fallback: number): number {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const val = Number(raw);
+    return Number.isFinite(val) ? val : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function readStoredJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== 'object') return fallback;
+    if (Array.isArray(fallback) !== Array.isArray(parsed)) return fallback;
+    return parsed as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStored(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export default function App() {
+  const canvasMountRef = useRef<HTMLDivElement | null>(null);
+  const progressFillRef = useRef<HTMLDivElement | null>(null);
+  const engineRef = useRef<ParkourGameEngine | null>(null);
+  const rewardedCurrentVictoryRef = useRef(false);
+  const raceEndAdTriggeredRef = useRef(false);
+
+  const initialWorld = getWorldConfig(1);
+  const initialCity = getWorldTourCity(1);
+
+  const [hud, setHud] = useState<HudSnapshot>({
+    mode: 'championship',
+    worldId: initialWorld.id,
+    worldName: initialWorld.name,
+    cityId: initialCity.id,
+    cityName: initialCity.name,
+    cityFlag: initialCity.flag,
+    citySubtitle: initialCity.subtitle,
+    careerStage: 1,
+    championshipRound: 1,
+    phase: 'title',
+    countdownStep: null,
+    progress: 0,
+    coins: 0,
+    totalCoins: 100,
+    respawning: false,
+    activeTurnPrompt: null,
+    boostActive: false,
+    elapsedTime: 0,
+    respawnCount: 0,
+    speed: 18.5,
+    rank: 1,
+    totalRunners: 5,
+    heldItem: null,
+    activeEffect: null,
+    jetpackRemaining: 0,
+    magnetRemaining: 0,
+    shieldActive: false,
+    frozen: false,
+    stunned: false,
+    slimed: false,
+    statusCallout: null,
+    standings: [],
+    championshipOverall: [],
+    rewardCoins: 0,
+    starsEarned: 0,
+    unlockedNextWorld: false,
+    endlessDistance: 0,
+    endlessLap: 1,
+    endlessNextLocationIn: 0,
+    chaseActive: false,
+    chaseIntroProgress: 1,
+    chaserGapMeters: 99,
+    chaserDanger: 0,
+    stumbling: false,
+    capturedReason: null,
+    relicHeldBy: 'player',
+    chaserName: 'Man in Bucket Hat',
+    snatchItem: 'Smartphone',
+  });
+
+  const [activeModal, setActiveModal] = useState<ActiveModal>('none');
+  const [activeLobbyCard, setActiveLobbyCard] = useState<number>(0);
+  const [cameraMode, setCameraMode] = useState<CameraMode>('close');
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>('high');
+  const [audioSettings, setAudioSettings] = useState<AudioSettings>({
+    muted: false,
+    sfxVolume: 0.75,
+    musicVolume: 0.45,
+  });
+
+  // Startup Loading Screen State (shown ONLY on initial game launch / page reload)
+  const [loadSnap, setLoadSnap] = useState<StartupLoadSnapshot>({
+    status: 'loading',
+    percent: 0,
+    stageLabel: 'Preparing Sky Rooftop Parkour...',
+    pleaseWait: false,
+    errorMessage: null,
+  });
+  const [loadingVisible, setLoadingVisible] = useState<boolean>(true);
+  const [loadingFading, setLoadingFading] = useState<boolean>(false);
+  const [loadAttempt, setLoadAttempt] = useState<number>(0);
+  const bootCompletedRef = useRef<boolean>(false);
+
+  // Persistent Player Progression & Main Coin Wallet
+  const [walletCoins, setWalletCoins] = useState<number>(() =>
+    Math.max(0, Math.floor(readStoredNumber(STORAGE_WALLET_COINS, 200))),
+  );
+  const [unlockedWorldTourCity, setUnlockedWorldTourCity] = useState<number>(() =>
+    Math.max(1, Math.min(50, Math.floor(readStoredNumber(STORAGE_WT_UNLOCKED_CITY, 1)))),
+  );
+  const [worldTourStars, setWorldTourStars] = useState<Record<number, number>>(() =>
+    readStoredJson<Record<number, number>>(STORAGE_WT_STARS, {}),
+  );
+  const [ownedSkins, setOwnedSkins] = useState<string[]>(() => {
+    const rawList = readStoredJson<string[]>(STORAGE_OWNED_SKINS, ['teal_runner']);
+    const valid = rawList.filter((id) => typeof id === 'string' && id.length > 0);
+    return valid.includes('teal_runner') ? valid : ['teal_runner', ...valid];
+  });
+  const [equippedSkin, setEquippedSkin] = useState<string>(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_EQUIPPED_SKIN);
+      return saved ? getSkinById(saved).id : 'teal_runner';
+    } catch {
+      return 'teal_runner';
+    }
+  });
+  const [careerUnlockedStage, setCareerUnlockedStage] = useState<number>(() =>
+    Math.max(1, Math.min(CAREER_TOTAL_STAGES, Math.floor(readStoredNumber(STORAGE_CAREER_UNLOCKED_STAGE, 1)))),
+  );
+  const [careerWorldStages, setCareerWorldStages] = useState<CareerWorldStagesMap>(() =>
+    readStoredJson<CareerWorldStagesMap>(STORAGE_CAREER_WORLD_STAGES, {}),
+  );
+  const [championshipRound, setChampionshipRound] = useState<number>(() =>
+    Math.max(1, Math.min(3, Math.floor(readStoredNumber(STORAGE_CHAMPIONSHIP_ROUND, 1)))),
+  );
+  const [championshipCups, setChampionshipCups] = useState<number>(() =>
+    Math.max(0, Math.floor(readStoredNumber(STORAGE_CHAMPIONSHIP_CUPS, 0))),
+  );
+  const [championshipTournament, setChampionshipTournament] =
+    useState<ChampionshipTournamentState>(() =>
+      readStoredJson<ChampionshipTournamentState>(
+        STORAGE_CHAMPIONSHIP_TOURNAMENT,
+        createEmptyChampionshipTournament(),
+      ),
+    );
+  const [bestEndlessDistance, setBestEndlessDistance] = useState<number>(() =>
+    Math.max(0, Math.floor(readStoredNumber(STORAGE_BEST_ENDLESS, 0))),
+  );
+  const [bestEndlessScore, setBestEndlessScore] = useState<number>(() =>
+    Math.max(0, Math.floor(readStoredNumber(STORAGE_BEST_ENDLESS_SCORE, 0))),
+  );
+  const [dailySpinDate, setDailySpinDate] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem(STORAGE_DAILY_SPIN_DATE) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [dailySpinReward, setDailySpinReward] = useState<number>(() =>
+    Math.max(0, Math.floor(readStoredNumber(STORAGE_DAILY_SPIN_REWARD, 0))),
+  );
+
+  const todayKey = getTodayKey();
+  const dailyRewardAvailable = dailySpinDate !== todayKey;
+
+  const totalWorldTourStars = useMemo(
+    () =>
+      Object.values(worldTourStars).reduce(
+        (sum, s) => sum + Math.min(3, Math.max(0, Number(s) || 0)),
+        0,
+      ),
+    [worldTourStars],
+  );
+
+  const careerUnlockedWorld = useMemo(() => {
+    const linearWorld = Math.min(
+      100,
+      Math.ceil(Math.max(1, careerUnlockedStage) / CAREER_STAGES_PER_WORLD),
+    );
+    const purchasedMax = Object.entries(careerWorldStages).reduce(
+      (maxW, [wKey, stageVal]) =>
+        stageVal >= 1 ? Math.max(maxW, Number(wKey) || 1) : maxW,
+      1,
+    );
+    return Math.min(100, Math.max(linearWorld, purchasedMax));
+  }, [careerUnlockedStage, careerWorldStages]);
+
+  const careerClearedStages = useMemo(
+    () => Math.max(0, countTotalUnlockedCareerStages(careerUnlockedStage, careerWorldStages) - 1),
+    [careerUnlockedStage, careerWorldStages],
+  );
+
+  const championshipModalOverall = useMemo(
+    () => computeChampionshipOverallStandings(championshipTournament),
+    [championshipTournament],
+  );
+
+  const onHudRef = useRef<(snap: HudSnapshot) => void>(() => {});
+  onHudRef.current = (snap: HudSnapshot) => {
+    setHud(snap);
+
+    const isRunEnded = snap.phase === 'victory' || snap.phase === 'captured';
+    if (!isRunEnded) {
+      raceEndAdTriggeredRef.current = false;
+    } else if (!raceEndAdTriggeredRef.current) {
+      raceEndAdTriggeredRef.current = true;
+      void showRaceEndAd();
+    }
+
+    const isEndlessGameOver = snap.mode === 'endless' && snap.phase === 'captured';
+    if (snap.phase !== 'victory' && !isEndlessGameOver) {
+      rewardedCurrentVictoryRef.current = false;
+      return;
+    }
+
+    if (rewardedCurrentVictoryRef.current) return;
+    rewardedCurrentVictoryRef.current = true;
+
+    // 1. Add stage coins (already includes star/podium reward bonus) to Main Coin Wallet
+    if (snap.coins > 0) {
+      setWalletCoins((prev) => {
+        const next = prev + snap.coins;
+        writeStored(STORAGE_WALLET_COINS, String(next));
+        return next;
+      });
+    }
+
+    // 2. Mode-specific progression unlocks
+    if (snap.mode === 'world_tour') {
+      const earned = Math.max(1, Math.min(3, snap.starsEarned || 1));
+      setWorldTourStars((prev) => {
+        const best = Math.max(prev[snap.cityId] ?? 0, earned);
+        const next = { ...prev, [snap.cityId]: best };
+        writeStored(STORAGE_WT_STARS, JSON.stringify(next));
+        return next;
+      });
+      if (snap.cityId < 50) {
+        setUnlockedWorldTourCity((prev) => {
+          const next = Math.min(50, Math.max(prev, snap.cityId + 1));
+          writeStored(STORAGE_WT_UNLOCKED_CITY, String(next));
+          return next;
+        });
+      }
+    } else if (snap.mode === 'endless') {
+      setBestEndlessDistance((prev) => {
+        const next = Math.max(prev, snap.endlessDistance);
+        writeStored(STORAGE_BEST_ENDLESS, String(next));
+        return next;
+      });
+      const runScore = snap.endlessDistance * 10 + snap.coins * 25;
+      setBestEndlessScore((prev) => {
+        const next = Math.max(prev, runScore);
+        writeStored(STORAGE_BEST_ENDLESS_SCORE, String(next));
+        return next;
+      });
+    } else if (snap.mode === 'career_100') {
+      // Solo Parkour Challenge: crossing the finish line always clears & unlocks the next stage
+      const currentGlobal = careerStageToGlobalIndex(snap.worldId, snap.careerStage);
+      setCareerUnlockedStage((prev) => {
+        // Advance linear frontier when completing current frontier stage
+        if (currentGlobal >= prev) {
+          const next = Math.min(CAREER_TOTAL_STAGES, Math.max(prev, currentGlobal + 1));
+          writeStored(STORAGE_CAREER_UNLOCKED_STAGE, String(next));
+          return next;
+        }
+        return prev;
+      });
+      setCareerWorldStages((prev) => {
+        const next = { ...prev };
+        if (snap.careerStage < CAREER_STAGES_PER_WORLD) {
+          next[snap.worldId] = Math.max(next[snap.worldId] ?? 1, snap.careerStage + 1);
+        } else if (snap.worldId < 100) {
+          // Clearing Stage 10 unlocks the next world's Stage 1 for free!
+          next[snap.worldId] = CAREER_STAGES_PER_WORLD;
+          next[snap.worldId + 1] = Math.max(next[snap.worldId + 1] ?? 0, 1);
+        }
+        writeStored(STORAGE_CAREER_WORLD_STAGES, JSON.stringify(next));
+        return next;
+      });
+    } else if (snap.mode === 'championship') {
+      setChampionshipTournament((prev) => {
+        const next = recordChampionshipRoundResult(prev, snap.championshipRound, snap.standings);
+        writeStored(STORAGE_CHAMPIONSHIP_TOURNAMENT, JSON.stringify(next));
+        return next;
+      });
+      if (snap.championshipRound < 3) {
+        const nextRound = snap.championshipRound + 1;
+        setChampionshipRound(nextRound);
+        writeStored(STORAGE_CHAMPIONSHIP_ROUND, String(nextRound));
+      } else {
+        const overallChamp = snap.championshipOverall.find((o) => o.overallRank === 1);
+        if (overallChamp?.isPlayer) {
+          setChampionshipCups((prev) => {
+            const next = prev + 1;
+            writeStored(STORAGE_CHAMPIONSHIP_CUPS, String(next));
+            return next;
+          });
+        }
+        setChampionshipRound(1);
+        writeStored(STORAGE_CHAMPIONSHIP_ROUND, '1');
+      }
+    }
+  };
+
+  const handleRetryStartup = useCallback(() => {
+    if (bootCompletedRef.current) return;
+    setLoadAttempt((prev) => prev + 1);
+  }, []);
+
+  useEffect(() => {
+    // Prevent duplicate loading screens once initial startup has completed
+    if (bootCompletedRef.current) return;
+    const mount = canvasMountRef.current;
+    if (!mount) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const previewPercentRaw = params.get('loadingPreview');
+    if (previewPercentRaw !== null) {
+      const pct = Math.max(0, Math.min(100, Number(previewPercentRaw) || 0));
+      setLoadingVisible(true);
+      setLoadingFading(false);
+      setLoadSnap({
+        status: pct >= 100 ? 'ready' : 'loading',
+        percent: pct,
+        stageLabel: 'Loading rooftop course & 3D models...',
+        pleaseWait: params.get('pleaseWait') === '1',
+        errorMessage: null,
+      });
+      return;
+    }
+
+    const autostart = params.get('autostart') === '1';
+    const initialModeParam = params.get('mode') as GameMode | null;
+    const initialCityParam = Math.max(1, Math.min(50, Number(params.get('city')) || 1));
+    const stageParam = Math.max(1, Math.min(10, Number(params.get('stage')) || 1));
+    const worldParam = Math.max(1, Math.min(100, Number(params.get('world')) || 1));
+    const simulateErrorOnce = params.get('simulateLoadError') === '1' && loadAttempt === 0;
+
+    setLoadingVisible(true);
+    setLoadingFading(false);
+    setLoadSnap({
+      status: 'loading',
+      percent: 0,
+      stageLabel: 'Preparing Sky Rooftop Parkour...',
+      pleaseWait: false,
+      errorMessage: null,
+    });
+
+    const signal = { cancelled: false };
+    let holdTimer: number | null = null;
+    let fadeTimer: number | null = null;
+
+    const engine = new ParkourGameEngine(
+      mount,
+      {
+        onHudUpdate: (snap) => onHudRef.current(snap),
+        onProgressBarRef: (p) => {
+          if (progressFillRef.current) {
+            progressFillRef.current.style.transform = `scaleX(${Math.max(0.02, Math.min(1, p))})`;
+          }
+        },
+      },
+      false,
+      1,
+      equippedSkin,
+      true,
+    );
+    engine.setChampionshipTournament(championshipTournament);
+    engineRef.current = engine;
+
+    const steps = engine.getStartupLoadSteps({
+      autostart,
+      mode: initialModeParam,
+      cityId: initialCityParam,
+      worldId: worldParam,
+      careerStage: stageParam,
+      splashArtworkUrl: LOADING_SCREEN_ARTWORK_URL,
+    });
+
+    if (simulateErrorOnce && steps.length >= 3) {
+      const targetStep = steps[2];
+      steps[2] = {
+        ...targetStep,
+        run: () => {
+          throw new Error('Failed to load rooftop textures. Tap Retry to reload.');
+        },
+      };
+    }
+
+    void initializePlaygamaBridge();
+
+    void runStartupLoadPipeline(
+      steps,
+      (snap) => {
+        if (!signal.cancelled) {
+          setLoadSnap(snap);
+        }
+      },
+      signal,
+    ).then((ok) => {
+      if (signal.cancelled || !ok) return;
+      bootCompletedRef.current = true;
+      void notifyPlaygamaGameReady();
+      // Hold briefly at 100% so players see completion before smoothly revealing the main menu
+      holdTimer = window.setTimeout(() => {
+        if (signal.cancelled) return;
+        setLoadingFading(true);
+        fadeTimer = window.setTimeout(() => {
+          if (signal.cancelled) return;
+          setLoadingVisible(false);
+        }, 320);
+      }, 220);
+    });
+
+    return () => {
+      signal.cancelled = true;
+      if (holdTimer !== null) window.clearTimeout(holdTimer);
+      if (fadeTimer !== null) window.clearTimeout(fadeTimer);
+      engine.dispose();
+      if (engineRef.current === engine) {
+        engineRef.current = null;
+      }
+    };
+    // Run startup boot sequence on initial mount and explicit Retry clicks only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadAttempt]);
+
+  const handleToggleCamera = useCallback(() => {
+    setCameraMode((prev) => {
+      let next: CameraMode;
+      if (hud.mode === 'career_100') {
+        next = prev === 'close' ? 'pov' : prev === 'pov' ? 'far' : 'close';
+      } else {
+        next = prev === 'close' ? 'far' : 'close';
+      }
+      engineRef.current?.setCameraMode(next);
+      return next;
+    });
+  }, [hud.mode]);
+
+  const handleChangeAudio = useCallback((next: AudioSettings) => {
+    setAudioSettings(next);
+    engineRef.current?.setAudioSettings(next);
+  }, []);
+
+  const handleToggleAudio = useCallback(() => {
+    setAudioSettings((prev) => {
+      const next = { ...prev, muted: !prev.muted };
+      engineRef.current?.setAudioSettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleChangeQuality = useCallback((q: GraphicsQuality) => {
+    setGraphicsQuality(q);
+    engineRef.current?.setGraphicsQuality(q);
+  }, []);
+
+  const handlePlayWorldTourCity = useCallback((cityId: number) => {
+    setActiveModal('none');
+    engineRef.current?.startMode('world_tour', { cityId });
+  }, []);
+
+  const handleStartChampionshipRound = useCallback(
+    (round: number, worldId: number) => {
+      setActiveModal('none');
+      if (round <= 1) {
+        const empty = createEmptyChampionshipTournament();
+        setChampionshipTournament(empty);
+        setChampionshipRound(1);
+        writeStored(STORAGE_CHAMPIONSHIP_TOURNAMENT, JSON.stringify(empty));
+        writeStored(STORAGE_CHAMPIONSHIP_ROUND, '1');
+        engineRef.current?.startMode('championship', {
+          worldId,
+          championshipRound: 1,
+          championshipTournament: empty,
+        });
+      } else {
+        engineRef.current?.startMode('championship', {
+          worldId,
+          championshipRound: round,
+          championshipTournament,
+        });
+      }
+    },
+    [championshipTournament],
+  );
+
+  const handleResetChampionshipTournament = useCallback(() => {
+    const empty = createEmptyChampionshipTournament();
+    setChampionshipTournament(empty);
+    setChampionshipRound(1);
+    writeStored(STORAGE_CHAMPIONSHIP_TOURNAMENT, JSON.stringify(empty));
+    writeStored(STORAGE_CHAMPIONSHIP_ROUND, '1');
+    engineRef.current?.setChampionshipTournament(empty);
+  }, []);
+
+  const handleStartEndless = useCallback(() => {
+    setActiveModal('none');
+    engineRef.current?.startMode('endless', { cityId: unlockedWorldTourCity });
+  }, [unlockedWorldTourCity]);
+
+  const handlePlayCareerStage = useCallback((worldId: number, stageNum: number) => {
+    setActiveModal('none');
+    engineRef.current?.startMode('career_100', { worldId, careerStage: stageNum });
+  }, []);
+
+  const handleUnlockCareerWorld = useCallback(
+    (worldId: number) => {
+      const entry = CAREER_WORLDS_100[worldId - 1];
+      const worldName = entry?.name ?? `World ${worldId}`;
+      const result = tryUnlockCareerWorldWithCoins(
+        walletCoins,
+        worldId,
+        careerUnlockedStage,
+        careerWorldStages,
+      );
+      if (result.ok) {
+        setWalletCoins(result.newWalletCoins);
+        setCareerWorldStages(result.nextWorldStagesMap);
+        writeStored(STORAGE_WALLET_COINS, String(result.newWalletCoins));
+        writeStored(STORAGE_CAREER_WORLD_STAGES, JSON.stringify(result.nextWorldStagesMap));
+        engineRef.current?.playWorldUnlock();
+        return { ok: true, worldName, cost: result.cost };
+      }
+      if (result.reason === 'insufficient_coins') {
+        engineRef.current?.playErrorBuzz();
+      }
+      return {
+        ok: false,
+        worldName,
+        neededCoins: result.neededCoins,
+        cost: result.cost,
+      };
+    },
+    [walletCoins, careerUnlockedStage, careerWorldStages],
+  );
+
+  const handleBuySkin = useCallback(
+    (skinId: string, price: number) => {
+      if (walletCoins < price || ownedSkins.includes(skinId)) return;
+      const nextCoins = walletCoins - price;
+      const nextOwned = [...ownedSkins, skinId];
+      setWalletCoins(nextCoins);
+      setOwnedSkins(nextOwned);
+      setEquippedSkin(skinId);
+      writeStored(STORAGE_WALLET_COINS, String(nextCoins));
+      writeStored(STORAGE_OWNED_SKINS, JSON.stringify(nextOwned));
+      writeStored(STORAGE_EQUIPPED_SKIN, skinId);
+      engineRef.current?.setPlayerSkin(skinId);
+    },
+    [walletCoins, ownedSkins],
+  );
+
+  const handleEquipSkin = useCallback((skinId: string) => {
+    setEquippedSkin(skinId);
+    writeStored(STORAGE_EQUIPPED_SKIN, skinId);
+    engineRef.current?.setPlayerSkin(skinId);
+  }, []);
+
+  const handleClaimDailyReward = useCallback((coins: number) => {
+    const today = getTodayKey();
+    setDailySpinDate(today);
+    setDailySpinReward(coins);
+    writeStored(STORAGE_DAILY_SPIN_DATE, today);
+    writeStored(STORAGE_DAILY_SPIN_REWARD, String(coins));
+    setWalletCoins((prev) => {
+      const next = prev + coins;
+      writeStored(STORAGE_WALLET_COINS, String(next));
+      return next;
+    });
+  }, []);
+
+  const handlePause = useCallback(() => {
+    engineRef.current?.pauseGame();
+  }, []);
+
+  const handleResume = useCallback(() => {
+    setActiveModal('none');
+    engineRef.current?.resumeGame();
+  }, []);
+
+  const handleRestart = useCallback(() => {
+    setActiveModal('none');
+    engineRef.current?.restartGame();
+  }, []);
+
+  const handleGoHome = useCallback(() => {
+    setActiveModal('none');
+    setCameraMode('close');
+    engineRef.current?.setCameraMode('close');
+    engineRef.current?.goToHome();
+  }, []);
+
+  const handleNextStage = useCallback(() => {
+    setActiveModal('none');
+    if (hud.mode === 'world_tour') {
+      engineRef.current?.startMode('world_tour', { cityId: Math.min(50, hud.cityId + 1) });
+    } else if (hud.mode === 'championship') {
+      if (hud.championshipRound < 3) {
+        const nextRound = hud.championshipRound + 1;
+        const roundWorld = nextRound === 2 ? 7 : 28;
+        engineRef.current?.startMode('championship', {
+          worldId: roundWorld,
+          championshipRound: nextRound,
+          championshipTournament,
+        });
+      } else {
+        const empty = createEmptyChampionshipTournament();
+        setChampionshipTournament(empty);
+        setChampionshipRound(1);
+        writeStored(STORAGE_CHAMPIONSHIP_TOURNAMENT, JSON.stringify(empty));
+        writeStored(STORAGE_CHAMPIONSHIP_ROUND, '1');
+        engineRef.current?.startMode('championship', {
+          worldId: 1,
+          championshipRound: 1,
+          championshipTournament: empty,
+        });
+      }
+    } else if (hud.mode === 'career_100') {
+      if (hud.careerStage < CAREER_STAGES_PER_WORLD) {
+        engineRef.current?.startMode('career_100', {
+          worldId: hud.worldId,
+          careerStage: hud.careerStage + 1,
+        });
+      } else {
+        engineRef.current?.startMode('career_100', {
+          worldId: Math.min(100, hud.worldId + 1),
+          careerStage: 1,
+        });
+      }
+    }
+  }, [
+    hud.mode,
+    hud.cityId,
+    hud.championshipRound,
+    hud.worldId,
+    hud.careerStage,
+    championshipTournament,
+  ]);
+
+  const handleOpenModeStages = useCallback(() => {
+    if (hud.mode === 'world_tour' || hud.mode === 'endless') {
+      setActiveModal('world_tour');
+    } else if (hud.mode === 'championship') {
+      setActiveModal('championship');
+    } else {
+      setActiveModal('career_100');
+    }
+  }, [hud.mode]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.repeat || loadingVisible) return;
+      const engine = engineRef.current;
+      if (!engine) return;
+
+      if (activeModal !== 'none') {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          setActiveModal('none');
+        }
+        return;
+      }
+
+      const phase = engine.getPhase();
+
+      if (phase === 'title') {
+        if (e.code === 'Space' || e.code === 'Enter') {
+          e.preventDefault();
+          setActiveModal('world_tour');
+        }
+        return;
+      }
+
+      if (phase === 'victory' || phase === 'captured') {
+        if (e.code === 'Space' || e.code === 'Enter') {
+          e.preventDefault();
+          engine.restartGame();
+        }
+        return;
+      }
+
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        e.preventDefault();
+        if (phase === 'playing') engine.pauseGame();
+        else if (phase === 'paused') engine.resumeGame();
+        return;
+      }
+
+      if (phase !== 'playing') return;
+
+      switch (e.code) {
+        case 'ArrowLeft':
+        case 'KeyA':
+          e.preventDefault();
+          engine.triggerLeft();
+          break;
+        case 'ArrowRight':
+        case 'KeyD':
+          e.preventDefault();
+          engine.triggerRight();
+          break;
+        case 'ArrowUp':
+        case 'KeyW':
+        case 'Space':
+          e.preventDefault();
+          engine.triggerJump();
+          break;
+        case 'ShiftLeft':
+        case 'ShiftRight':
+        case 'KeyE':
+          e.preventDefault();
+          engine.triggerDoubleJump();
+          break;
+        case 'ArrowDown':
+        case 'KeyS':
+          e.preventDefault();
+          engine.triggerSlide();
+          break;
+        case 'KeyF':
+        case 'KeyQ':
+        case 'KeyX':
+          e.preventDefault();
+          engine.triggerUseItem();
+          break;
+        case 'KeyC':
+          handleToggleCamera();
+          break;
+        case 'KeyM':
+          handleToggleAudio();
+          break;
+        case 'KeyR':
+          engine.restartGame();
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleToggleCamera, handleToggleAudio, activeModal, loadingVisible]);
+
+  const pauseStageLabel =
+    hud.mode === 'world_tour'
+      ? `${hud.cityFlag} #${hud.cityId} ${hud.cityName}`
+      : hud.mode === 'endless'
+        ? `Endless · ${hud.endlessDistance}m`
+        : hud.mode === 'career_100'
+          ? `W${hud.worldId}·S${hud.careerStage}`
+          : `Champ R${hud.championshipRound}`;
+
+  return (
+    <main className="relative w-screen h-screen overflow-hidden bg-[#64ccf5]">
+      <div
+        ref={canvasMountRef}
+        data-testid="game-canvas-mount"
+        className="w-full h-full"
+      />
+
+      {hud.phase === 'title' && activeModal === 'none' && (
+        <TitleScreen
+          walletCoins={walletCoins}
+          totalWorldTourStars={totalWorldTourStars}
+          unlockedWorldTourCity={unlockedWorldTourCity}
+          championshipRound={championshipRound}
+          championshipCups={championshipCups}
+          careerUnlockedWorld={careerUnlockedWorld}
+          careerClearedStages={careerClearedStages}
+          bestEndlessScore={bestEndlessScore}
+          bestEndlessDistance={bestEndlessDistance}
+          equippedSkinName={getSkinById(equippedSkin).name}
+          muted={audioSettings.muted}
+          dailyRewardAvailable={dailyRewardAvailable}
+          activeIndex={activeLobbyCard}
+          onChangeActiveIndex={setActiveLobbyCard}
+          onToggleAudio={handleToggleAudio}
+          onOpenSettings={() => setActiveModal('settings')}
+          onOpenWorldTour={() => setActiveModal('world_tour')}
+          onOpenChampionship={() => setActiveModal('championship')}
+          onOpenCareer100={() => setActiveModal('career_100')}
+          onStartEndless={handleStartEndless}
+          onOpenSkinShop={() => setActiveModal('skin_shop')}
+          onOpenDailyReward={() => setActiveModal('daily_reward')}
+        />
+      )}
+
+      {(hud.phase === 'intro' ||
+        hud.phase === 'countdown' ||
+        hud.phase === 'playing' ||
+        hud.phase === 'paused') && (
+        <GameHud
+          hud={hud}
+          progressFillRef={progressFillRef}
+          cameraMode={cameraMode}
+          muted={audioSettings.muted}
+          onToggleCamera={handleToggleCamera}
+          onToggleAudio={handleToggleAudio}
+          onPause={handlePause}
+          onLeft={() => engineRef.current?.triggerLeft()}
+          onRight={() => engineRef.current?.triggerRight()}
+          onSlide={() => engineRef.current?.triggerSlide()}
+          onJump={() => engineRef.current?.triggerJump()}
+          onDoubleJump={() => engineRef.current?.triggerDoubleJump()}
+          onUseItem={() => engineRef.current?.triggerUseItem()}
+        />
+      )}
+
+      {hud.phase === 'paused' && activeModal === 'none' && (
+        <PauseSettingsModal
+          mode={hud.mode}
+          stageLabel={pauseStageLabel}
+          audioSettings={audioSettings}
+          graphicsQuality={graphicsQuality}
+          onChangeAudio={handleChangeAudio}
+          onChangeQuality={handleChangeQuality}
+          onOpenStageSelect={handleOpenModeStages}
+          onFinishEndless={() => engineRef.current?.finishEndlessRun()}
+          onResume={handleResume}
+          onRestart={handleRestart}
+          onGoHome={handleGoHome}
+        />
+      )}
+
+      {hud.phase === 'captured' && activeModal === 'none' && (
+        <CapturedModal
+          hud={hud}
+          onRetry={handleRestart}
+          onOpenStages={handleOpenModeStages}
+          onGoHome={handleGoHome}
+        />
+      )}
+
+      {hud.phase === 'victory' && activeModal === 'none' && (
+        <VictoryModal
+          hud={hud}
+          walletCoins={walletCoins}
+          onPlayAgain={handleRestart}
+          onNextStage={handleNextStage}
+          onOpenStageSelect={handleOpenModeStages}
+          onGoHome={handleGoHome}
+        />
+      )}
+
+      {activeModal === 'world_tour' && (
+        <WorldTourModal
+          unlockedCity={unlockedWorldTourCity}
+          cityStars={worldTourStars}
+          walletCoins={walletCoins}
+          onPlayCity={handlePlayWorldTourCity}
+          onClose={() => setActiveModal('none')}
+        />
+      )}
+
+      {activeModal === 'championship' && (
+        <ChampionshipModal
+          currentRound={championshipRound}
+          cupsWon={championshipCups}
+          overallStandings={championshipModalOverall}
+          onStartRound={handleStartChampionshipRound}
+          onResetTournament={handleResetChampionshipTournament}
+          onClose={() => setActiveModal('none')}
+        />
+      )}
+
+      {activeModal === 'career_100' && (
+        <CareerWorldsModal
+          walletCoins={walletCoins}
+          unlockedStageIndex={careerUnlockedStage}
+          worldStagesMap={careerWorldStages}
+          onPlayStage={handlePlayCareerStage}
+          onUnlockWorld={handleUnlockCareerWorld}
+          onClose={() => setActiveModal('none')}
+        />
+      )}
+
+      {activeModal === 'skin_shop' && (
+        <SkinShopModal
+          walletCoins={walletCoins}
+          ownedSkins={ownedSkins}
+          equippedSkin={equippedSkin}
+          onBuySkin={handleBuySkin}
+          onEquipSkin={handleEquipSkin}
+          onClose={() => setActiveModal('none')}
+        />
+      )}
+
+      {activeModal === 'settings' && (
+        <LobbySettingsModal
+          audioSettings={audioSettings}
+          graphicsQuality={graphicsQuality}
+          onChangeAudio={handleChangeAudio}
+          onChangeQuality={handleChangeQuality}
+          onClose={() => setActiveModal('none')}
+        />
+      )}
+
+      {activeModal === 'daily_reward' && (
+        <DailyRewardModal
+          walletCoins={walletCoins}
+          alreadyClaimedToday={!dailyRewardAvailable}
+          lastRewardCoins={dailySpinReward}
+          onClaimCoins={handleClaimDailyReward}
+          onClose={() => setActiveModal('none')}
+        />
+      )}
+
+      {loadingVisible && (
+        <LoadingScreen
+          snapshot={loadSnap}
+          fadingOut={loadingFading}
+          onRetry={handleRetryStartup}
+        />
+      )}
+    </main>
+  );
+}

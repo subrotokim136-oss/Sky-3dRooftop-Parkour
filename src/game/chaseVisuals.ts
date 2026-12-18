@@ -1,0 +1,951 @@
+import * as THREE from 'three';
+import {
+  getSoloChaseWorld,
+  type ChaserVisualTheme,
+  type SoloChaseWorldDef,
+} from './soloChaseWorlds';
+import type { GamePhase, ParkourChaseState, RunnerState } from './types';
+
+export interface GoldenRelicHandle {
+  group: THREE.Group;
+  update: (elapsed: number) => void;
+  dispose: () => void;
+}
+
+export interface PursuerMotionCallbacks {
+  onFootstep?: (side: 'left' | 'right', proximity01: number) => void;
+}
+
+export interface PursuerRigHandle {
+  root: THREE.Group;
+  rightHandMount: THREE.Group;
+  update: (
+    chase: ParkourChaseState,
+    phase: GamePhase,
+    dt: number,
+    elapsed: number,
+  ) => void;
+  dispose: () => void;
+}
+
+export interface PovHandsRigHandle {
+  root: THREE.Group;
+  update: (
+    runner: RunnerState,
+    chase: ParkourChaseState | undefined,
+    phase: GamePhase,
+    dt: number,
+    elapsed: number,
+  ) => void;
+  dispose: () => void;
+}
+
+/**
+ * Grounded 3D snatched item prop themed to the active world (Smartphone, Car Keys,
+ * Smart Watch, Action Cam, Golden Sneaker, Brass Compass, etc.) with crisp golden glow.
+ */
+export function createGoldenRelicProp(
+  scale = 1.0,
+  worldDef?: SoloChaseWorldDef,
+): GoldenRelicHandle {
+  const def = worldDef ?? getSoloChaseWorld(1);
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    materials.push(m);
+    return m;
+  };
+
+  const group = new THREE.Group();
+  group.scale.setScalar(scale);
+
+  const primaryMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: def.snatchPrimaryColor,
+      emissive: def.snatchPrimaryColor,
+      emissiveIntensity: 0.24,
+      roughness: 0.24,
+      metalness: 0.65,
+    }),
+  );
+  const glowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: def.snatchGlowColor,
+      emissive: def.snatchGlowColor,
+      emissiveIntensity: 0.95,
+      roughness: 0.14,
+      metalness: 0.2,
+    }),
+  );
+  const goldTrimMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.38,
+      roughness: 0.18,
+      metalness: 0.88,
+    }),
+  );
+  const darkMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.22,
+      metalness: 0.72,
+    }),
+  );
+  const haloMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xfde047,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+
+  const shape = def.snatchShape;
+  if (shape === 'phone' || shape === 'pass' || shape === 'ticket' || shape === 'cartridge') {
+    const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.11, 0.21, 0.022)), primaryMat);
+    body.castShadow = true;
+    group.add(body);
+    const screen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.092, 0.18, 0.008)), glowMat);
+    screen.position.set(0, 0, 0.012);
+    group.add(screen);
+    const camBump = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.042, 0.052, 0.01)), darkMat);
+    camBump.position.set(-0.02, 0.06, -0.014);
+    group.add(camBump);
+  } else if (shape === 'camera' || shape === 'remote' || shape === 'battery') {
+    const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.16, 0.12, 0.08)), primaryMat);
+    body.castShadow = true;
+    group.add(body);
+    const lens = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.042, 0.046, 0.05, 12)), darkMat);
+    lens.rotation.x = Math.PI / 2;
+    lens.position.set(0.02, 0, 0.052);
+    group.add(lens);
+    const ring = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.044, 0.009, 6, 14)), glowMat);
+    ring.position.set(0.02, 0, 0.072);
+    group.add(ring);
+  } else if (shape === 'watch' || shape === 'compass' || shape === 'lens' || shape === 'frisbee') {
+    const disc = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.088, 0.088, 0.032, 16)), primaryMat);
+    disc.rotation.x = Math.PI / 2;
+    disc.castShadow = true;
+    group.add(disc);
+    const face = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.068, 0.068, 0.038, 16)), glowMat);
+    face.rotation.x = Math.PI / 2;
+    group.add(face);
+    if (shape === 'watch') {
+      const strap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.055, 0.24, 0.016)), darkMat);
+      group.add(strap);
+    }
+  } else if (shape === 'trophy' || shape === 'goblet' || shape === 'crown') {
+    const cup = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.095, 0.052, 0.15, 12)), goldTrimMat);
+    cup.position.y = 0.04;
+    cup.castShadow = true;
+    group.add(cup);
+    const base = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.058, 0.078, 0.06, 12)), primaryMat);
+    base.position.y = -0.07;
+    group.add(base);
+    const jewel = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.032, 0)), glowMat);
+    jewel.position.set(0, 0.05, 0.075);
+    group.add(jewel);
+  } else if (shape === 'gem' || shape === 'orb' || shape === 'egg' || shape === 'nugget') {
+    const gem = new THREE.Mesh(
+      trackGeo(shape === 'orb' || shape === 'egg' ? new THREE.SphereGeometry(0.095, 12, 10) : new THREE.OctahedronGeometry(0.11, 0)),
+      primaryMat,
+    );
+    gem.scale.set(1, shape === 'egg' ? 1.25 : 1.15, 1);
+    gem.castShadow = true;
+    group.add(gem);
+    const core = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.065, 0)), glowMat);
+    group.add(core);
+  } else if (shape === 'keys' || shape === 'tube' || shape === 'flute' || shape === 'umbrella' || shape === 'mic') {
+    const shaft = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.26, 10)), primaryMat);
+    shaft.castShadow = true;
+    group.add(shaft);
+    const top = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.056, 10, 8)), glowMat);
+    top.position.y = 0.13;
+    group.add(top);
+    const ring = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.048, 0.012, 6, 12)), goldTrimMat);
+    ring.position.y = -0.09;
+    group.add(ring);
+  } else {
+    // Sneaker, Headphones, Lantern, Bear, Flower, Fan, Croissant, Gear, Visor, Mask, Shell, Feather
+    const core = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.14, 0.1)), primaryMat);
+    core.castShadow = true;
+    group.add(core);
+    const accent = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.068, 10, 8)), glowMat);
+    accent.position.set(0, 0.05, 0.04);
+    group.add(accent);
+    const trim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.085, 0.015, 6, 12)), goldTrimMat);
+    group.add(trim);
+  }
+
+  // Subtle golden halo ring so snatched item reads cleanly in motion
+  const halo = new THREE.Mesh(trackGeo(new THREE.RingGeometry(0.135, 0.16, 20)), haloMat);
+  group.add(halo);
+
+  return {
+    group,
+    update(elapsed: number) {
+      const pulse = 0.88 + Math.sin(elapsed * 7.2) * 0.2;
+      glowMat.emissiveIntensity = 0.8 + Math.sin(elapsed * 5.8) * 0.28;
+      halo.rotation.z = elapsed * 2.1;
+      halo.scale.setScalar(0.94 + Math.sin(elapsed * 4.8) * 0.1);
+      haloMat.opacity = 0.22 + Math.sin(elapsed * 4.8) * 0.12;
+      goldTrimMat.emissiveIntensity = 0.3 * pulse;
+    },
+    dispose() {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+    },
+  };
+}
+
+/**
+ * Everyday Civilian Pursuer character for Solo Parkour Challenge (e.g., World 1: Man in Bucket Hat).
+ * Casual outdoor clothing (t-shirt, denim/athletic shorts or jeans, sneakers, civilian hats) —
+ * ZERO police uniforms, ZERO hi-vis vests, ZERO badges or batons.
+ */
+export function createPursuerRig(
+  contactShadowTex: THREE.Texture,
+  callbacks?: PursuerMotionCallbacks,
+  themeOverride?: ChaserVisualTheme,
+): PursuerRigHandle {
+  const theme = themeOverride ?? getSoloChaseWorld(1).chaserTheme;
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+  const makeMat = (params: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => {
+    const m = new THREE.MeshStandardMaterial(params);
+    materials.push(m);
+    return m;
+  };
+
+  const shirtMat = makeMat({ color: theme.shirtColor, roughness: 0.86, metalness: 0.02 });
+  const shirtTrimMat = makeMat({
+    color: new THREE.Color(theme.shirtColor).multiplyScalar(0.78),
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+  const pantsMat = makeMat({ color: theme.pantsColor, roughness: 0.85, metalness: 0.03 });
+  const skinMat = makeMat({ color: theme.skinColor, roughness: 0.56, metalness: 0.02 });
+  const hairMat = makeMat({ color: theme.hairColor, roughness: 0.68, metalness: 0.05 });
+  const hatMat = makeMat({ color: theme.headgearColor, roughness: 0.8, metalness: 0.03 });
+  const hatBandMat = makeMat({
+    color: new THREE.Color(theme.headgearColor).multiplyScalar(0.72),
+    roughness: 0.82,
+    metalness: 0.04,
+  });
+  const shoeMat = makeMat({ color: theme.shoeColor, roughness: 0.72, metalness: 0.06 });
+  const whiteMat = makeMat({ color: 0xf1f5f9, roughness: 0.78, metalness: 0.02 });
+  const darkMat = makeMat({ color: 0x1e293b, roughness: 0.5, metalness: 0.08 });
+  const alertRedMat = makeMat({
+    color: 0xef4444,
+    emissive: 0xdc2626,
+    emissiveIntensity: 0.75,
+    roughness: 0.3,
+    metalness: 0.05,
+  });
+
+  const root = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  bodyPivot.scale.set(1.03, 1.03, 1.03);
+  root.add(bodyPivot);
+
+  // Pelvis & Casual Shorts / Pants Waist
+  const pelvisGroup = new THREE.Group();
+  pelvisGroup.position.set(0, 0.94, 0);
+  bodyPivot.add(pelvisGroup);
+
+  const pelvisMesh = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.37, 0.17, 0.24)),
+    pantsMat,
+  );
+  pelvisMesh.castShadow = true;
+  pelvisMesh.receiveShadow = true;
+  pelvisGroup.add(pelvisMesh);
+
+  // Casual Torso (Relaxed T-Shirt)
+  const torsoGroup = new THREE.Group();
+  torsoGroup.position.set(0, 1.0, 0);
+  bodyPivot.add(torsoGroup);
+
+  const lowerTorso = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.175, 0.155, 0.23, 12)),
+    shirtMat,
+  );
+  lowerTorso.scale.set(1.16, 1.0, 0.78);
+  lowerTorso.position.set(0, 0.11, 0);
+  lowerTorso.castShadow = true;
+  lowerTorso.receiveShadow = true;
+  torsoGroup.add(lowerTorso);
+
+  const upperChest = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.215, 0.175, 0.32, 14)),
+    shirtMat,
+  );
+  upperChest.scale.set(1.2, 1.0, 0.78);
+  upperChest.position.set(0, 0.36, 0);
+  upperChest.castShadow = true;
+  upperChest.receiveShadow = true;
+  torsoGroup.add(upperChest);
+
+  // Crew-neck t-shirt collar
+  const teeCollar = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.088, 0.019, 6, 14)),
+    shirtTrimMat,
+  );
+  teeCollar.rotation.x = Math.PI / 2;
+  teeCollar.position.set(0, 0.515, 0);
+  torsoGroup.add(teeCollar);
+
+  // Brief exclamation alert shown ONLY during the 1.5s snatch shout intro
+  const alertGroup = new THREE.Group();
+  alertGroup.position.set(0, 1.15, 0);
+  alertGroup.visible = false;
+  const exBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.072, 0.22, 0.072)), alertRedMat);
+  exBar.position.set(0, 0.12, 0);
+  const exDot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.075, 0.075, 0.075)), alertRedMat);
+  exDot.position.set(0, -0.05, 0);
+  alertGroup.add(exBar, exDot);
+  torsoGroup.add(alertGroup);
+
+  // Head + Everyday Civilian Hair & Headgear
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 0.56, 0);
+  torsoGroup.add(headGroup);
+
+  const neck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.07, 0.11, 10)), skinMat);
+  neck.position.set(0, 0.04, 0);
+  headGroup.add(neck);
+
+  const cranium = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.136, 14, 12)), skinMat);
+  cranium.scale.set(0.94, 1.05, 0.98);
+  cranium.position.set(0, 0.2, 0);
+  cranium.castShadow = true;
+  headGroup.add(cranium);
+
+  // Ears & Determined Civilian Face
+  const earGeo = trackGeo(new THREE.SphereGeometry(0.03, 8, 8));
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(earGeo, skinMat);
+    ear.scale.set(0.45, 1.0, 0.7);
+    ear.position.set(side * 0.125, 0.19, 0.01);
+    headGroup.add(ear);
+
+    const eye = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.014, 8, 8)), darkMat);
+    eye.position.set(side * 0.044, 0.205, -0.128);
+    headGroup.add(eye);
+
+    const brow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.046, 0.014, 0.018)), hairMat);
+    brow.position.set(side * 0.044, 0.236, -0.125);
+    brow.rotation.z = side * -0.18;
+    headGroup.add(brow);
+  }
+
+  // Base hair cap peeking below hat/headgear
+  const hairBase = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.141, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+    hairMat,
+  );
+  hairBase.position.set(0, 0.212, 0.012);
+  hairBase.rotation.x = -0.18;
+  headGroup.add(hairBase);
+
+  // Sculpted Everyday Civilian Headgear
+  switch (theme.headgear) {
+    case 'bucket_hat': {
+      // Iconic khaki Bucket Hat matching Dam Spillway reference photo!
+      const crown = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.118, 0.145, 0.125, 16)),
+        hatMat,
+      );
+      crown.position.set(0, 0.31, 0.0);
+      crown.castShadow = true;
+      headGroup.add(crown);
+
+      const band = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.147, 0.149, 0.025, 16)),
+        hatBandMat,
+      );
+      band.position.set(0, 0.258, 0.0);
+      headGroup.add(band);
+
+      // Sloped downward wide brim all around the bucket hat
+      const brim = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.146, 0.228, 0.072, 20, 1, true)),
+        hatMat,
+      );
+      brim.position.set(0, 0.232, 0.0);
+      brim.castShadow = true;
+      hatMat.side = THREE.DoubleSide;
+      headGroup.add(brim);
+      break;
+    }
+    case 'sun_hat':
+    case 'straw_hat':
+    case 'cowboy_hat': {
+      const crown = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.11, 0.14, 0.12, 16)),
+        hatMat,
+      );
+      crown.position.set(0, 0.31, 0);
+      crown.castShadow = true;
+      headGroup.add(crown);
+      const brim = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.24, 0.25, 0.018, 18)),
+        hatMat,
+      );
+      brim.position.set(0, 0.255, 0);
+      brim.castShadow = true;
+      headGroup.add(brim);
+      const ribbon = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.144, 0.144, 0.026, 16)),
+        hatBandMat,
+      );
+      ribbon.position.set(0, 0.27, 0);
+      headGroup.add(ribbon);
+      break;
+    }
+    case 'baseball_cap':
+    case 'visor_cap': {
+      if (theme.headgear === 'baseball_cap') {
+        const dome = new THREE.Mesh(
+          trackGeo(new THREE.SphereGeometry(0.148, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.54)),
+          hatMat,
+        );
+        dome.position.set(0, 0.225, 0.005);
+        dome.castShadow = true;
+        headGroup.add(dome);
+      } else {
+        const band = new THREE.Mesh(
+          trackGeo(new THREE.TorusGeometry(0.142, 0.022, 6, 16)),
+          hatMat,
+        );
+        band.rotation.x = Math.PI / 2 - 0.1;
+        band.position.set(0, 0.25, 0);
+        headGroup.add(band);
+      }
+      const bill = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.21, 0.02, 0.13)), hatMat);
+      bill.position.set(0, 0.25, -0.14);
+      bill.rotation.x = 0.14;
+      bill.castShadow = true;
+      headGroup.add(bill);
+      break;
+    }
+    case 'beanie': {
+      const dome = new THREE.Mesh(
+        trackGeo(new THREE.SphereGeometry(0.15, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+        hatMat,
+      );
+      dome.position.set(0, 0.23, 0.008);
+      dome.castShadow = true;
+      headGroup.add(dome);
+      const cuff = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(0.142, 0.028, 6, 16)),
+        hatBandMat,
+      );
+      cuff.rotation.x = Math.PI / 2 - 0.1;
+      cuff.position.set(0, 0.235, 0.008);
+      headGroup.add(cuff);
+      break;
+    }
+    case 'hard_hat': {
+      const shell = new THREE.Mesh(
+        trackGeo(new THREE.SphereGeometry(0.156, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.54)),
+        hatMat,
+      );
+      shell.position.set(0, 0.23, 0);
+      shell.castShadow = true;
+      headGroup.add(shell);
+      const ridge = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.05, 0.24)), hatMat);
+      ridge.position.set(0, 0.365, 0);
+      headGroup.add(ridge);
+      const rim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.175, 0.18, 0.018, 16)), hatMat);
+      rim.position.set(0, 0.238, -0.02);
+      headGroup.add(rim);
+      break;
+    }
+    case 'bandana': {
+      const tie = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(0.142, 0.026, 6, 16)),
+        hatMat,
+      );
+      tie.rotation.x = Math.PI / 2 - 0.1;
+      tie.position.set(0, 0.255, 0);
+      headGroup.add(tie);
+      const tail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.11, 0.018)), hatMat);
+      tail.position.set(0.03, 0.21, 0.15);
+      tail.rotation.x = 0.25;
+      headGroup.add(tail);
+      break;
+    }
+    case 'chef_hat': {
+      const band = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.09, 14)), whiteMat);
+      band.position.set(0, 0.28, 0);
+      headGroup.add(band);
+      const puff = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.16, 12, 10)), whiteMat);
+      puff.position.set(0, 0.37, 0);
+      puff.scale.set(1.05, 0.85, 1.05);
+      puff.castShadow = true;
+      headGroup.add(puff);
+      break;
+    }
+    case 'ponytail': {
+      const pony = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.068, 0.3, 8)), hairMat);
+      pony.rotation.x = Math.PI * 0.84;
+      pony.position.set(0, 0.19, 0.18);
+      pony.castShadow = true;
+      headGroup.add(pony);
+      break;
+    }
+    case 'short_hair':
+    default: {
+      const topHair = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.2, 0.06, 0.14)), hairMat);
+      topHair.position.set(0, 0.31, -0.02);
+      headGroup.add(topHair);
+      break;
+    }
+  }
+
+  // Articulated 3-Joint Casual Arms (Short-Sleeve T-Shirt + Bare Forearms & Hands)
+  const shortSleeveGeo = trackGeo(new THREE.CylinderGeometry(0.072, 0.066, 0.17, 10));
+  const bareUpperGeo = trackGeo(new THREE.CapsuleGeometry(0.054, 0.13, 6, 10));
+  const forearmGeo = trackGeo(new THREE.CapsuleGeometry(0.048, 0.2, 6, 10));
+  const handGeo = trackGeo(new THREE.BoxGeometry(0.072, 0.092, 0.056));
+
+  const buildCivilianArm = (side: -1 | 1) => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.265, 0.46, 0);
+    torsoGroup.add(shoulder);
+
+    const sleeve = new THREE.Mesh(shortSleeveGeo, shirtMat);
+    sleeve.position.set(0, -0.08, 0);
+    sleeve.castShadow = true;
+    shoulder.add(sleeve);
+
+    const bareUpper = new THREE.Mesh(bareUpperGeo, skinMat);
+    bareUpper.position.set(0, -0.2, 0);
+    bareUpper.castShadow = true;
+    shoulder.add(bareUpper);
+
+    const elbow = new THREE.Group();
+    elbow.position.set(0, -0.285, 0);
+    shoulder.add(elbow);
+
+    const lower = new THREE.Mesh(forearmGeo, skinMat);
+    lower.position.set(0, -0.135, 0);
+    lower.castShadow = true;
+    elbow.add(lower);
+
+    const wrist = new THREE.Group();
+    wrist.position.set(0, -0.265, 0);
+    elbow.add(wrist);
+
+    const hand = new THREE.Mesh(handGeo, skinMat);
+    hand.position.set(0, -0.045, 0);
+    hand.castShadow = true;
+    wrist.add(hand);
+
+    return { shoulder, elbow, wrist };
+  };
+
+  const leftArm = buildCivilianArm(-1);
+  const rightArm = buildCivilianArm(1);
+
+  const rightHandMount = new THREE.Group();
+  rightHandMount.position.set(0, -0.08, -0.05);
+  rightArm.wrist.add(rightHandMount);
+
+  // Articulated 3-Joint Legs (Shorts + Bare Calves OR Casual Pants + Athletic Sneakers)
+  const shortsLegGeo = trackGeo(new THREE.CylinderGeometry(0.102, 0.094, 0.27, 10));
+  const pantsThighGeo = trackGeo(new THREE.CapsuleGeometry(0.092, 0.28, 6, 10));
+  const bareLowerThighGeo = trackGeo(new THREE.CapsuleGeometry(0.07, 0.14, 6, 10));
+  const shinGeo = trackGeo(new THREE.CapsuleGeometry(0.068, 0.29, 6, 10));
+  const sockGeo = trackGeo(new THREE.CylinderGeometry(0.064, 0.062, 0.085, 10));
+  const shoeGeo = trackGeo(new THREE.BoxGeometry(0.122, 0.092, 0.255));
+  const soleGeo = trackGeo(new THREE.BoxGeometry(0.128, 0.036, 0.27));
+
+  const buildCivilianLeg = (side: -1 | 1) => {
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.12, 0.88, 0);
+    bodyPivot.add(hip);
+
+    if (theme.wearsShorts) {
+      const shortLeg = new THREE.Mesh(shortsLegGeo, pantsMat);
+      shortLeg.position.set(0, -0.14, 0);
+      shortLeg.castShadow = true;
+      hip.add(shortLeg);
+
+      const bareThigh = new THREE.Mesh(bareLowerThighGeo, skinMat);
+      bareThigh.position.set(0, -0.31, 0);
+      bareThigh.castShadow = true;
+      hip.add(bareThigh);
+    } else {
+      const thigh = new THREE.Mesh(pantsThighGeo, pantsMat);
+      thigh.position.set(0, -0.2, 0);
+      thigh.castShadow = true;
+      hip.add(thigh);
+    }
+
+    const knee = new THREE.Group();
+    knee.position.set(0, -0.42, 0);
+    hip.add(knee);
+
+    const shin = new THREE.Mesh(shinGeo, theme.wearsShorts ? skinMat : pantsMat);
+    shin.position.set(0, -0.19, 0);
+    shin.castShadow = true;
+    knee.add(shin);
+
+    const ankle = new THREE.Group();
+    ankle.position.set(0, -0.39, 0);
+    knee.add(ankle);
+
+    if (theme.wearsShorts) {
+      const sock = new THREE.Mesh(sockGeo, whiteMat);
+      sock.position.set(0, 0.032, 0);
+      ankle.add(sock);
+    }
+
+    const shoe = new THREE.Mesh(shoeGeo, shoeMat);
+    shoe.position.set(0, -0.028, -0.048);
+    shoe.castShadow = true;
+    ankle.add(shoe);
+
+    const sole = new THREE.Mesh(soleGeo, whiteMat);
+    sole.position.set(0, -0.068, -0.05);
+    ankle.add(sole);
+
+    return { hip, knee, ankle };
+  };
+
+  const leftLeg = buildCivilianLeg(-1);
+  const rightLeg = buildCivilianLeg(1);
+
+  // Contact shadow disc
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: contactShadowTex,
+    transparent: true,
+    opacity: 0.62,
+    depthWrite: false,
+  });
+  materials.push(shadowMat);
+  const shadowDisc = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.48, 1.48)), shadowMat);
+  shadowDisc.rotation.x = -Math.PI / 2;
+  shadowDisc.position.y = 0.04;
+  root.add(shadowDisc);
+
+  let runCycle = 0;
+  let lastFootSign = 0;
+
+  return {
+    root,
+    rightHandMount,
+    update(chase: ParkourChaseState, phase: GamePhase, dt: number, elapsed: number) {
+      const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
+
+      root.position.set(chase.chaserWorldX, 0, chase.chaserWorldZ);
+      root.rotation.y = chase.chaserYaw;
+
+      const shadowScale = Math.max(0.35, 1.0 - chase.chaserY * 0.18);
+      shadowDisc.scale.set(shadowScale, shadowScale, 1);
+      shadowMat.opacity = Math.max(0.16, 0.62 - chase.chaserY * 0.15);
+
+      bodyPivot.position.set(0, chase.chaserY, 0);
+      bodyPivot.rotation.set(0, 0, 0);
+      torsoGroup.rotation.set(0, 0, 0);
+      headGroup.rotation.set(0, 0, 0);
+      leftArm.shoulder.rotation.set(0, 0, -0.14);
+      leftArm.elbow.rotation.set(0.35, 0, 0);
+      rightArm.shoulder.rotation.set(0, 0, 0.14);
+      rightArm.elbow.rotation.set(0.35, 0, 0);
+      leftLeg.hip.rotation.set(0, 0, 0);
+      leftLeg.knee.rotation.set(0, 0, 0);
+      rightLeg.hip.rotation.set(0, 0, 0);
+      rightLeg.knee.rotation.set(0, 0, 0);
+
+      // Show brief exclamation alert ONLY during the intro snatch recoil moment
+      alertGroup.visible = phase === 'intro' && chase.snatchTriggered && chase.introTimer < 1.05;
+      if (alertGroup.visible) {
+        alertGroup.scale.setScalar(0.65);
+        alertGroup.position.y = 1.12 + Math.sin(elapsed * 18) * 0.04;
+        alertGroup.rotation.y = elapsed * 4.5;
+      }
+
+      if (phase === 'intro' && !chase.snatchTriggered) {
+        const idle = Math.sin(elapsed * 2.8) * 0.02;
+        bodyPivot.position.y = chase.chaserY + idle;
+        torsoGroup.rotation.x = -0.05;
+        headGroup.rotation.x = 0.26;
+        headGroup.rotation.y = 0.14;
+        rightArm.shoulder.rotation.set(0.68, -0.25, 0.18);
+        rightArm.elbow.rotation.set(1.18, 0, 0);
+        leftArm.shoulder.rotation.set(0.15, 0, -0.18);
+        leftArm.elbow.rotation.set(0.4, 0, 0);
+        leftLeg.hip.rotation.x = 0.06;
+        rightLeg.hip.rotation.x = -0.06;
+      } else if (phase === 'intro' && chase.snatchTriggered && chase.introTimer < 0.98) {
+        const recoil = Math.sin(elapsed * 28) * 0.08;
+        torsoGroup.rotation.x = 0.12;
+        torsoGroup.rotation.y = recoil;
+        headGroup.rotation.x = -0.14;
+        rightArm.shoulder.rotation.set(1.55, 0, 0.18);
+        rightArm.elbow.rotation.set(0.22, 0, 0);
+        leftArm.shoulder.rotation.set(0.75, 0, -0.42);
+        leftArm.elbow.rotation.set(1.1, 0, 0);
+        leftLeg.hip.rotation.x = -0.28;
+        rightLeg.hip.rotation.x = 0.35;
+        rightLeg.knee.rotation.x = -0.35;
+      } else if (phase === 'captured') {
+        const chestHeave = Math.sin(elapsed * 5.2) * 0.04;
+        bodyPivot.position.y = chase.chaserY;
+        torsoGroup.rotation.x = -0.08 + chestHeave;
+        headGroup.rotation.x = 0.18;
+        rightArm.shoulder.rotation.set(2.25 + Math.sin(elapsed * 4.5) * 0.1, 0, 0.28);
+        rightArm.elbow.rotation.set(0.32, 0, 0);
+        leftArm.shoulder.rotation.set(0.95, 0, -0.35);
+        leftArm.elbow.rotation.set(0.45, 0, 0);
+        leftLeg.hip.rotation.x = 0.18;
+        rightLeg.hip.rotation.x = -0.18;
+      } else if (phase === 'victory') {
+        const pant = Math.sin(elapsed * 6.8) * 0.07;
+        bodyPivot.position.y = chase.chaserY - 0.12;
+        torsoGroup.rotation.x = -0.78 + pant;
+        headGroup.rotation.x = 0.42 - pant * 0.5;
+        leftLeg.hip.rotation.x = 0.42;
+        leftLeg.knee.rotation.x = -0.62;
+        rightLeg.hip.rotation.x = 0.22;
+        rightLeg.knee.rotation.x = -0.45;
+        leftArm.shoulder.rotation.set(0.72, 0, -0.2);
+        leftArm.elbow.rotation.set(0.35, 0, 0);
+        rightArm.shoulder.rotation.set(0.72, 0, 0.2);
+        rightArm.elbow.rotation.set(0.35, 0, 0);
+      } else if (chase.chaserSlideTimer > 0) {
+        bodyPivot.position.y = chase.chaserY - 0.46;
+        torsoGroup.rotation.x = 0.55;
+        headGroup.rotation.x = -0.4;
+        leftLeg.hip.rotation.x = 1.25;
+        leftLeg.knee.rotation.x = -0.15;
+        rightLeg.hip.rotation.x = 0.5;
+        rightLeg.knee.rotation.x = -1.25;
+        leftArm.shoulder.rotation.set(-0.6, 0, -0.35);
+        rightArm.shoulder.rotation.set(0.85, 0, 0.3);
+      } else if (!chase.chaserGrounded || chase.chaserY > 0.12) {
+        torsoGroup.rotation.x = -0.32;
+        leftLeg.hip.rotation.x = 1.08;
+        leftLeg.knee.rotation.x = -1.12;
+        rightLeg.hip.rotation.x = -0.42;
+        rightLeg.knee.rotation.x = -0.92;
+        leftArm.shoulder.rotation.set(0.95, 0, -0.3);
+        rightArm.shoulder.rotation.set(-0.65, 0, 0.3);
+      } else {
+        const speedRatio = Math.max(0.8, chase.chaserSpeed / 18.5);
+        runCycle += safeDt * (15.5 + speedRatio * 5.2);
+        const s = Math.sin(runCycle);
+        const c = Math.cos(runCycle);
+
+        if (phase === 'playing' && chase.gapMeters <= 5.2) {
+          const footSign = c >= 0 ? 1 : -1;
+          if (lastFootSign !== 0 && footSign !== lastFootSign) {
+            const proximity01 = Math.max(0.15, Math.min(1, (5.2 - chase.gapMeters) / 3.8));
+            callbacks?.onFootstep?.(footSign > 0 ? 'right' : 'left', proximity01);
+          }
+          lastFootSign = footSign;
+        }
+
+        const closeLunge = chase.gapMeters < 2.6 ? 0.14 : 0;
+        bodyPivot.position.y = chase.chaserY + Math.abs(s) * 0.11;
+        torsoGroup.rotation.x = -0.34 - closeLunge;
+        torsoGroup.rotation.y = s * 0.12;
+        headGroup.rotation.x = 0.24;
+
+        leftLeg.hip.rotation.x = s * 1.15;
+        leftLeg.knee.rotation.x = -Math.max(0.08, -c * 1.15 + (s < 0 ? 0.5 : 0.15));
+        rightLeg.hip.rotation.x = -s * 1.15;
+        rightLeg.knee.rotation.x = -Math.max(0.08, c * 1.15 + (s > 0 ? 0.5 : 0.15));
+
+        if (chase.gapMeters < 2.4) {
+          leftArm.shoulder.rotation.set(1.2 + s * 0.32, 0, -0.18);
+          leftArm.elbow.rotation.set(0.42, 0, 0);
+          rightArm.shoulder.rotation.set(1.3 - s * 0.32, 0, 0.18);
+          rightArm.elbow.rotation.set(0.38, 0, 0);
+        } else {
+          leftArm.shoulder.rotation.set(-s * 1.08, 0, -0.16);
+          leftArm.elbow.rotation.set(1.05 + Math.max(0, -s) * 0.45, 0, 0);
+          rightArm.shoulder.rotation.set(s * 1.08, 0, 0.16);
+          rightArm.elbow.rotation.set(1.05 + Math.max(0, s) * 0.45, 0, 0);
+        }
+      }
+    },
+    dispose() {
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+    },
+  };
+}
+
+/**
+ * Optional First-Person POV Hands + World-Themed Snatched Item Rig.
+ * Uses casual sky-blue short-sleeve player arms with bare hands holding the world's snatched item.
+ */
+export function createPovHandsRig(worldDef?: SoloChaseWorldDef): PovHandsRigHandle {
+  const geometries: THREE.BufferGeometry[] = [];
+  const materials: THREE.Material[] = [];
+
+  const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+    geometries.push(g);
+    return g;
+  };
+  const makeMat = (params: THREE.MeshStandardMaterialParameters): THREE.MeshStandardMaterial => {
+    const m = new THREE.MeshStandardMaterial(params);
+    materials.push(m);
+    return m;
+  };
+
+  const sleeveMat = makeMat({ color: 0x2576d2, roughness: 0.82, metalness: 0.03 });
+  const skinMat = makeMat({ color: 0xdca57c, roughness: 0.54, metalness: 0.02 });
+
+  const root = new THREE.Group();
+  root.visible = false;
+
+  const buildPovArm = (side: -1 | 1) => {
+    const armGroup = new THREE.Group();
+
+    const sleeve = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.068, 0.076, 0.22, 10)),
+      sleeveMat,
+    );
+    sleeve.rotation.x = Math.PI / 2;
+    sleeve.position.set(0, 0, 0.28);
+    armGroup.add(sleeve);
+
+    const forearm = new THREE.Mesh(
+      trackGeo(new THREE.CapsuleGeometry(0.046, 0.22, 6, 10)),
+      skinMat,
+    );
+    forearm.rotation.x = Math.PI / 2;
+    forearm.position.set(0, 0, 0.03);
+    armGroup.add(forearm);
+
+    const palm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.054, 0.1)), skinMat);
+    palm.position.set(0, 0, -0.14);
+    armGroup.add(palm);
+
+    const fingers = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.07, 0.038, 0.055)),
+      skinMat,
+    );
+    fingers.position.set(0, -0.008, -0.21);
+    fingers.rotation.x = 0.45;
+    armGroup.add(fingers);
+
+    const thumb = new THREE.Mesh(
+      trackGeo(new THREE.CapsuleGeometry(0.017, 0.045, 4, 8)),
+      skinMat,
+    );
+    thumb.position.set(-side * 0.052, 0.012, -0.15);
+    thumb.rotation.set(0.4, 0, side * 0.55);
+    armGroup.add(thumb);
+
+    return armGroup;
+  };
+
+  const leftArm = buildPovArm(-1);
+  leftArm.position.set(-0.155, -0.31, -0.56);
+  leftArm.rotation.set(0.18, -0.18, 0.12);
+  root.add(leftArm);
+
+  const rightArm = buildPovArm(1);
+  rightArm.position.set(0.135, -0.285, -0.56);
+  rightArm.rotation.set(0.24, 0.18, -0.14);
+  root.add(rightArm);
+
+  const heldRelic = createGoldenRelicProp(0.76, worldDef);
+  heldRelic.group.position.set(-0.015, 0.058, -0.155);
+  heldRelic.group.rotation.set(-0.38, -0.22, 0.14);
+  rightArm.add(heldRelic.group);
+
+  let stridePhase = 0;
+
+  return {
+    root,
+    update(
+      runner: RunnerState,
+      chase: ParkourChaseState | undefined,
+      phase: GamePhase,
+      dt: number,
+      elapsed: number,
+    ) {
+      const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
+      heldRelic.update(elapsed);
+      heldRelic.group.visible = !chase || chase.relicHeldBy === 'player';
+
+      if (phase === 'playing') {
+        const speedRatio = Math.max(0.6, runner.speed / 18.5);
+        stridePhase += safeDt * (13.2 + speedRatio * 4.2);
+      }
+
+      const s = Math.sin(stridePhase);
+      const c = Math.cos(stridePhase);
+      const isSliding = runner.slideTimer > 0;
+      const isAirborne = !runner.grounded && runner.jetpackTimer <= 0;
+      const isStumbling = (chase?.stumbleTimer ?? 0) > 0;
+      const bank = Math.max(-0.22, Math.min(0.22, -runner.lateralVelocity * 0.022));
+
+      const stumbleX = isStumbling ? Math.sin(elapsed * 42) * 0.045 : 0;
+      const stumbleY = isStumbling ? Math.cos(elapsed * 36) * 0.045 : 0;
+
+      const leftTargetX = -0.155 + bank * 0.09 + stumbleX;
+      const leftTargetY = isSliding
+        ? -0.24
+        : isAirborne
+          ? -0.2
+          : -0.31 + Math.abs(c) * 0.042 + stumbleY;
+      const leftTargetZ = isSliding
+        ? -0.64
+        : isAirborne
+          ? -0.6
+          : -0.54 - s * 0.075;
+
+      leftArm.position.set(leftTargetX, leftTargetY, leftTargetZ);
+      leftArm.rotation.set(
+        isAirborne ? 0.34 : isSliding ? -0.1 : 0.18 + s * 0.22,
+        -0.18,
+        0.12 + bank * 0.48,
+      );
+
+      const rightTargetX = 0.135 + bank * 0.09 + stumbleX;
+      const rightTargetY = isSliding
+        ? -0.32
+        : isAirborne
+          ? -0.21
+          : -0.285 + Math.abs(s) * 0.032 + stumbleY;
+      const rightTargetZ = isSliding
+        ? -0.58
+        : isAirborne
+          ? -0.58
+          : -0.56 + s * 0.038;
+
+      rightArm.position.set(rightTargetX, rightTargetY, rightTargetZ);
+      rightArm.rotation.set(
+        isAirborne ? 0.32 : isSliding ? 0.06 : 0.24 - s * 0.12,
+        0.18,
+        -0.14 + bank * 0.48,
+      );
+    },
+    dispose() {
+      heldRelic.dispose();
+      geometries.forEach((g) => g.dispose());
+      materials.forEach((m) => m.dispose());
+    },
+  };
+}

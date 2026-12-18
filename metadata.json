@@ -1,0 +1,6 @@
+{
+  "name": "Skyline Rush — 3D Rooftop Parkour",
+  "description": "A vibrant, sunlit 3D stylized mobile parkour racing game across winding city rooftops with lane switching, sharp 90-degree corners, S-bends, wooden bridges, speed ramps, and golden coin trails.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
