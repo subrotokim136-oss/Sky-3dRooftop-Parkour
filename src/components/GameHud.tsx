@@ -17,6 +17,7 @@ interface GameHudProps {
   progressFillRef: React.RefObject<HTMLDivElement | null>;
   cameraMode: CameraMode;
   muted: boolean;
+  showOnScreenButtons?: boolean;
   onToggleCamera: () => void;
   onToggleAudio: () => void;
   onPause: () => void;
@@ -57,6 +58,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   progressFillRef,
   cameraMode,
   muted,
+  showOnScreenButtons = true,
   onToggleCamera,
   onToggleAudio,
   onPause,
@@ -73,10 +75,9 @@ export const GameHud: React.FC<GameHudProps> = ({
   const controlsLocked = hud.phase === 'countdown' || hud.phase === 'intro';
   const isSoloChase = hud.mode === 'career_100';
   const showReelWindStreaks =
-    isSoloChase &&
     hud.phase === 'playing' &&
     !hud.respawning &&
-    (hud.speed >= 21.5 || hud.boostActive || hud.jetpackRemaining > 0);
+    (hud.speed >= 23.5 || hud.boostActive || hud.jetpackRemaining > 0);
   const showProximityDanger =
     hud.chaseActive &&
     hud.phase === 'playing' &&
@@ -84,6 +85,15 @@ export const GameHud: React.FC<GameHudProps> = ({
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2.5 sm:p-4">
+      {/* Quick Collision Hit-Flash Overlay (zero 60Hz re-renders; keyed on discrete hitFlashSeq) */}
+      {hud.hitFlashSeq > 0 && hud.phase === 'playing' && (
+        <div
+          key={`hit-${hud.hitFlashSeq}`}
+          data-testid="hit-flash-overlay"
+          aria-hidden="true"
+          className="fixed inset-0 pointer-events-none z-20 animate-hit-flash bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.55)_0%,rgba(239,68,68,0.72)_100%)]"
+        />
+      )}
       {/* Bottom-edge Red Proximity Danger Vignette when Guard is within 3m! */}
       {showProximityDanger && (
         <div
@@ -97,7 +107,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           }}
         />
       )}
-      {/* Subtle Viral Reels Action Wind Streaks along Left & Right Edges */}
+      {/* Subtle High-Speed Edge Wind Streaks across all modes */}
       {showReelWindStreaks && (
         <svg
           data-testid="reel-wind-streaks"
@@ -605,8 +615,10 @@ export const GameHud: React.FC<GameHudProps> = ({
         )}
       </div>
 
-      {/* Bottom Controls */}
+      {/* Bottom Controls: Hidden by default for clean mobile view (toggle in Settings/Pause) */}
+      {showOnScreenButtons ? (
       <div
+        data-testid="onscreen-controls-bar"
         className={`flex items-end justify-between gap-2 w-full pb-1 sm:pb-2 transition-opacity duration-200 ${
           controlsLocked ? 'opacity-55 pointer-events-none' : ''
         }`}
@@ -816,6 +828,34 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
         </div>
       </div>
+      ) : (
+        <div className="flex items-end justify-end w-full pb-1 sm:pb-2">
+          {!isSoloChase && hud.mode !== 'endless' && hud.heldItem && heldMeta && (
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-label={`Use item: ${heldMeta.label}`}
+              data-testid="use-item-btn"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.currentTarget.blur();
+                onUseItem();
+              }}
+              className={`pointer-events-auto arcade-btn cursor-pointer rounded-2xl border-[3px] border-[#0f172a] px-3.5 py-2 flex items-center gap-2 ring-2 ring-white ${heldMeta.bg} ${heldMeta.text}`}
+            >
+              <PowerUpIcon kind={hud.heldItem} className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
+              <div className="flex flex-col items-start leading-none">
+                <span className="font-display text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap">
+                  USE ITEM
+                </span>
+                <span className="text-[9px] sm:text-[10px] font-extrabold opacity-90 whitespace-nowrap">
+                  {heldMeta.label}
+                </span>
+              </div>
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };

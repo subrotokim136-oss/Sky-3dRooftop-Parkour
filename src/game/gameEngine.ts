@@ -25,7 +25,8 @@ import {
   type PovHandsRigHandle,
   type PursuerRigHandle,
 } from './chaseVisuals';
-import { ParticlePool } from './particles';
+import { FloatingTextPool, ParticlePool } from './particles';
+import { classifySwipeAction } from './swipeInput';
 import {
   ENDLESS_LOCATION_INTERVAL_SEC,
   JETPACK_DURATION,
@@ -136,6 +137,7 @@ export class ParkourGameEngine {
   private podiumLayout: ChampionshipPodiumLayout | null = null;
   private relicOwnerMount: 'none' | 'guard' | 'player' = 'none';
   private particles!: ParticlePool;
+  private floatingText!: FloatingTextPool;
   private audio: ParkourAudioEngine;
   private race!: RaceSimState;
   private pendingInput: SimInput = createEmptyInput();
@@ -146,6 +148,7 @@ export class ParkourGameEngine {
   private camInitialized = false;
   private currentFov = 62;
   private trailTimer = 0;
+  private doubleJumpTrailTimer = 0;
   private confettiTimer = 0;
   private acrobaticFatigue = 0;
   private breathTimer = 0.28;
@@ -170,11 +173,14 @@ export class ParkourGameEngine {
   private lastPushedCallout: string | null = null;
   private lastPushedStumbling = false;
   private lastPushedDangerBucket = -1;
+  private hitFlashSeq = 0;
+  private lastPushedHitFlashSeq = 0;
   private lastRewardCoins = 0;
 
   private touchStartX = 0;
   private touchStartY = 0;
   private touchActive = false;
+  private touchSwipeFired = false;
   private resizeObserver: ResizeObserver | null = null;
   private rendererReady = false;
   private loopStarted = false;
@@ -199,6 +205,8 @@ export class ParkourGameEngine {
       this.initRendererAndLighting();
       this.particles = new ParticlePool();
       this.scene.add(this.particles.mesh);
+      this.floatingText = new FloatingTextPool();
+      this.scene.add(this.floatingText.group);
       this.buildWorldAndRunners(initialWorldId, autostart ? 'countdown' : 'title');
       if (!this.isSoftwareGl) {
         this.renderer.compile(this.scene, this.camera);
@@ -312,7 +320,9 @@ export class ParkourGameEngine {
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('blur', this.handleWindowBlur);
     this.renderer.domElement.addEventListener('touchstart', this.handleTouchStart, { passive: true });
+    this.renderer.domElement.addEventListener('touchmove', this.handleTouchMove, { passive: false });
     this.renderer.domElement.addEventListener('touchend', this.handleTouchEnd, { passive: true });
+    this.renderer.domElement.addEventListener('touchcancel', this.handleTouchCancel, { passive: true });
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost);
     this.rendererReady = true;
   }
@@ -412,7 +422,7 @@ export class ParkourGameEngine {
         run: () => {
           this.worldConfig = resolvedConfig;
           this.scene.background = new THREE.Color(this.worldConfig.fogColor);
-          this.scene.fog = new THREE.Fog(this.worldConfig.fogColor, 115, 340);
+          this.scene.fog = new THREE.Fog(this.worldConfig.fogColor, 105, 315);
           this.hemiLight.color.setHex(this.worldConfig.hemiSky);
           this.hemiLight.groundColor.setHex(this.worldConfig.hemiGround);
           this.hemiLight.intensity = this.worldConfig.hemiIntensity;
@@ -428,6 +438,10 @@ export class ParkourGameEngine {
           if (!this.particles) {
             this.particles = new ParticlePool();
             this.scene.add(this.particles.mesh);
+          }
+          if (!this.floatingText) {
+            this.floatingText = new FloatingTextPool();
+            this.scene.add(this.floatingText.group);
           }
         },
       },
@@ -953,32 +967,71 @@ export class ParkourGameEngine {
     this.renderer.setSize(w, h, false);
   };
 
+  private dispatchSwipeAction(action: ReturnType<typeof classifySwipeAction>): void {
+    if (!action) return;
+    if (action === 'left') this.triggerLeft();
+    else if (action === 'right') this.triggerRight();
+    else if (action === 'jump') this.triggerJump();
+    else if (action === 'double_jump') this.triggerDoubleJump();
+    else if (action === 'slide') this.triggerSlide();
+  }
+
   private handleTouchStart = (e: TouchEvent) => {
     if (this.race.phase !== 'playing' || e.touches.length === 0) return;
     this.touchStartX = e.touches[0].clientX;
     this.touchStartY = e.touches[0].clientY;
     this.touchActive = true;
+    this.touchSwipeFired = false;
+  };
+
+  private handleTouchMove = (e: TouchEvent) => {
+    if (!this.touchActive || this.race.phase !== 'playing' || e.touches.length === 0) return;
+    e.preventDefault();
+    const curX = e.touches[0].clientX;
+    const curY = e.touches[0].clientY;
+    const dx = curX - this.touchStartX;
+    const dy = curY - this.touchStartY;
+    const p = this.race.player;
+    const action = classifySwipeAction({
+      dx,
+      dy,
+      thresholdPx: 18,
+      isGroundedOrCoyote: p.grounded || p.coyoteTimer > 0,
+    });
+    if (action) {
+      this.dispatchSwipeAction(action);
+      // Re-anchor so a quick chained swipe (e.g. jump -> double jump -> fast-fall) fires with zero lift lag
+      this.touchStartX = curX;
+      this.touchStartY = curY;
+      this.touchSwipeFired = true;
+    }
   };
 
   private handleTouchEnd = (e: TouchEvent) => {
     if (!this.touchActive || this.race.phase !== 'playing' || e.changedTouches.length === 0) {
       this.touchActive = false;
+      this.touchSwipeFired = false;
       return;
     }
-    this.touchActive = false;
-    const dx = e.changedTouches[0].clientX - this.touchStartX;
-    const dy = e.changedTouches[0].clientY - this.touchStartY;
-    const absX = Math.abs(dx);
-    const absY = Math.abs(dy);
-    if (Math.max(absX, absY) < 28) return;
-
-    if (absX > absY) {
-      if (dx < 0) this.triggerLeft();
-      else this.triggerRight();
-    } else {
-      if (dy < 0) this.triggerJump();
-      else this.triggerSlide();
+    if (!this.touchSwipeFired) {
+      const dx = e.changedTouches[0].clientX - this.touchStartX;
+      const dy = e.changedTouches[0].clientY - this.touchStartY;
+      const p = this.race.player;
+      const action = classifySwipeAction({
+        dx,
+        dy,
+        thresholdPx: 16,
+        isGroundedOrCoyote: p.grounded || p.coyoteTimer > 0,
+      });
+      this.dispatchSwipeAction(action);
     }
+    this.touchActive = false;
+    this.touchSwipeFired = false;
+  };
+
+  private handleTouchCancel = () => {
+    this.touchActive = false;
+    this.touchSwipeFired = false;
   };
 
   public startGame(): void {
@@ -1153,7 +1206,8 @@ export class ParkourGameEngine {
       p.shieldActive !== this.lastPushedShield ||
       this.race.statusCallout !== this.lastPushedCallout ||
       stumbling !== this.lastPushedStumbling ||
-      dangerBucket !== this.lastPushedDangerBucket;
+      dangerBucket !== this.lastPushedDangerBucket ||
+      this.hitFlashSeq !== this.lastPushedHitFlashSeq;
 
     const now = performance.now();
     if (!discreteChanged && now - this.lastHudPush < 160) return;
@@ -1170,6 +1224,7 @@ export class ParkourGameEngine {
     this.lastPushedCallout = this.race.statusCallout;
     this.lastPushedStumbling = stumbling;
     this.lastPushedDangerBucket = dangerBucket;
+    this.lastPushedHitFlashSeq = this.hitFlashSeq;
 
     this.callbacks.onHudUpdate({
       mode: this.race.mode,
@@ -1233,6 +1288,7 @@ export class ParkourGameEngine {
       relicHeldBy: chase?.relicHeldBy ?? 'player',
       chaserName: getSoloChaseWorld(this.worldConfig.id).chaserName,
       snatchItem: getSoloChaseWorld(this.worldConfig.id).snatchItem,
+      hitFlashSeq: this.hitFlashSeq,
     });
   }
 
@@ -1259,8 +1315,13 @@ export class ParkourGameEngine {
       const isPlayer = 'runnerId' in ev ? ev.runnerId === 'player' : false;
       switch (ev.type) {
         case 'coin':
-          if (isPlayer) this.audio.playCoin();
-          this.particles.emitBurst(ev.x, ev.y, ev.z, 6, 0xfacc15, 3.8, 0.95, 5.5);
+          if (isPlayer) {
+            this.audio.playCoin();
+            this.particles.emitSparkleBurst(ev.x, ev.y, ev.z);
+            this.floatingText?.spawn(ev.x, ev.y + 0.42, ev.z);
+          } else {
+            this.particles.emitBurst(ev.x, ev.y, ev.z, 5, 0xfacc15, 3.4, 0.85, 5.5);
+          }
           break;
         case 'jump':
           if (isPlayer) {
@@ -1269,7 +1330,8 @@ export class ParkourGameEngine {
               this.audio.playExertionGrunt(false);
               this.acrobaticFatigue = Math.min(0.45, this.acrobaticFatigue + 0.22);
             }
-            this.particles.emitBurst(p.worldX, p.worldY + 0.12, p.worldZ, 7, 0x5eead4, 3.2, 0.85, 8.0);
+            this.particles.emitBurst(p.worldX, p.worldY + 0.12, p.worldZ, 8, 0xe2e8f0, 3.0, 0.9, 7.5);
+            this.particles.emitBurst(p.worldX, p.worldY + 0.15, p.worldZ, 5, 0x5eead4, 3.5, 0.8, 7.0);
           }
           break;
         case 'double_jump':
@@ -1279,7 +1341,8 @@ export class ParkourGameEngine {
               this.audio.playExertionGrunt(true);
               this.acrobaticFatigue = Math.min(0.45, this.acrobaticFatigue + 0.32);
             }
-            this.particles.emitBurst(p.worldX, p.worldY + 0.25, p.worldZ, 12, 0xfde047, 4.8, 1.1, 6.0);
+            this.doubleJumpTrailTimer = 0.32;
+            this.particles.emitRingBurst(p.worldX, p.worldY + 0.18, p.worldZ, 14, 0x38bdf8, 0xfef08a, 4.8, 0.95);
           }
           break;
         case 'slide':
@@ -1320,6 +1383,8 @@ export class ParkourGameEngine {
         case 'respawn':
           if (isPlayer) {
             this.audio.playRespawn();
+            this.race.cameraTrauma = Math.max(this.race.cameraTrauma, 0.65);
+            this.hitFlashSeq++;
             this.particles.emitBurst(p.worldX, p.worldY + 0.9, p.worldZ, 14, 0xffffff, 5.0, 1.1, 6.0);
           }
           break;
@@ -1351,6 +1416,10 @@ export class ParkourGameEngine {
           this.particles.emitBurst(ev.x, ev.y, ev.z, 16, 0x38bdf8, 6.0, 1.2, 5.0);
           break;
         case 'projectile_hit':
+          if (ev.targetId === 'player') {
+            this.race.cameraTrauma = Math.max(this.race.cameraTrauma, 0.72);
+            this.hitFlashSeq++;
+          }
           if (ev.kind === 'rocket') {
             this.audio.playExplosion();
             this.particles.emitBurst(ev.x, ev.y, ev.z, 20, 0xf97316, 6.8, 1.35, 6.0);
@@ -1361,7 +1430,11 @@ export class ParkourGameEngine {
           }
           break;
         case 'slime_hit':
-          if (ev.targetId === 'player') this.audio.playSlimeHit();
+          if (ev.targetId === 'player') {
+            this.audio.playSlimeHit();
+            this.race.cameraTrauma = Math.max(this.race.cameraTrauma, 0.42);
+            this.hitFlashSeq++;
+          }
           this.particles.emitBurst(ev.x, ev.y, ev.z, 14, 0x84cc16, 4.8, 1.1, 7.5);
           break;
         case 'countdown_tick':
@@ -1407,6 +1480,8 @@ export class ParkourGameEngine {
           break;
         case 'stumble':
           this.audio.playStumbleImpact();
+          this.race.cameraTrauma = Math.max(this.race.cameraTrauma, 0.62);
+          this.hitFlashSeq++;
           this.acrobaticFatigue = Math.min(0.55, this.acrobaticFatigue + 0.35);
           this.particles.emitBurst(p.worldX, p.worldY + 0.2, p.worldZ, 12, 0xd6cbb8, 4.6, 1.0, 7.0);
           this.particles.emitBurst(p.worldX, p.worldY + 0.5, p.worldZ, 6, 0xef4444, 4.0, 0.9, 5.0);
@@ -1415,6 +1490,8 @@ export class ParkourGameEngine {
           this.audio.stopMusic();
           if (ev.reason === 'crash' || ev.reason === 'train') {
             this.audio.playStumbleImpact();
+            this.race.cameraTrauma = Math.max(this.race.cameraTrauma, 0.85);
+            this.hitFlashSeq++;
           }
           this.audio.playBustedSting();
           this.syncGoldenRelicMount();
@@ -1924,10 +2001,18 @@ export class ParkourGameEngine {
         const events = stepRaceSimulation(this.race, this.track, inputCopy, simDt);
         this.handleEvents(events);
 
-        // Continuous particle trails for nitro & jetpack
+        // Continuous particle trails for nitro, jetpack & Double Jump aerial trail
+        if (this.doubleJumpTrailTimer > 0) {
+          this.doubleJumpTrailTimer = Math.max(0, this.doubleJumpTrailTimer - simDt);
+        }
         this.trailTimer += simDt;
-        if (this.trailTimer >= 0.06) {
+        if (this.trailTimer >= 0.045) {
           this.trailTimer = 0;
+          if (this.doubleJumpTrailTimer > 0) {
+            const pr = this.race.player;
+            this.particles.emitBurst(pr.worldX, pr.worldY + 0.3, pr.worldZ, 2, 0x38bdf8, 1.8, 0.72, 1.5);
+            this.particles.emitBurst(pr.worldX, pr.worldY + 0.2, pr.worldZ, 1, 0xfef08a, 1.4, 0.62, 1.0);
+          }
           for (const r of this.race.runners) {
             if (r.nitroTimer > 0) {
               this.particles.emitBurst(r.worldX, r.worldY + 0.55, r.worldZ, 2, 0xf97316, 2.2, 0.9, 2.0);
@@ -2002,6 +2087,7 @@ export class ParkourGameEngine {
       }
 
       this.particles.update(simDt);
+      this.floatingText?.update(dt);
       this.updateCamera(dt, false);
       this.world.updateVisuals(
         this.elapsed,
@@ -2043,7 +2129,9 @@ export class ParkourGameEngine {
     window.removeEventListener('blur', this.handleWindowBlur);
     if (this.renderer?.domElement) {
       this.renderer.domElement.removeEventListener('touchstart', this.handleTouchStart);
+      this.renderer.domElement.removeEventListener('touchmove', this.handleTouchMove);
       this.renderer.domElement.removeEventListener('touchend', this.handleTouchEnd);
+      this.renderer.domElement.removeEventListener('touchcancel', this.handleTouchCancel);
       this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
     }
     this.audio.dispose();
@@ -2053,6 +2141,7 @@ export class ParkourGameEngine {
     this.runnerRigs.clear();
     if (this.world) this.world.dispose();
     if (this.particles) this.particles.dispose();
+    if (this.floatingText) this.floatingText.dispose();
     if (this.textures) this.textures.dispose();
     if (this.renderer) {
       this.renderer.dispose();

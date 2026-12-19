@@ -7,8 +7,10 @@ interface PauseSettingsModalProps {
   stageLabel: string;
   audioSettings: AudioSettings;
   graphicsQuality: GraphicsQuality;
+  showOnScreenButtons: boolean;
   onChangeAudio: (next: AudioSettings) => void;
   onChangeQuality: (quality: GraphicsQuality) => void;
+  onToggleOnScreenButtons: () => void;
   onOpenStageSelect: () => void;
   onFinishEndless?: () => void;
   onResume: () => void;
@@ -27,8 +29,10 @@ export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
   stageLabel,
   audioSettings,
   graphicsQuality,
+  showOnScreenButtons,
   onChangeAudio,
   onChangeQuality,
+  onToggleOnScreenButtons,
   onOpenStageSelect,
   onFinishEndless,
   onResume,
@@ -127,6 +131,28 @@ export const PauseSettingsModal: React.FC<PauseSettingsModalProps> = ({
                 );
               })}
             </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <div>
+              <div className="text-sm font-bold text-[#1e293b]">On-Screen Buttons</div>
+              <div className="text-[11px] font-bold text-[#64748b]">
+                Bottom touch controls (tap + swipe)
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="toggle-onscreen-buttons"
+              aria-pressed={showOnScreenButtons}
+              onClick={onToggleOnScreenButtons}
+              className={`cursor-pointer px-3.5 py-1.5 rounded-xl text-xs font-extrabold border-2 border-[#0f172a] whitespace-nowrap transition-colors ${
+                showOnScreenButtons
+                  ? 'bg-[#14b8a6] text-white shadow-[0_2px_0_#0f172a]'
+                  : 'bg-[#e2e8f0] text-[#334155]'
+              }`}
+            >
+              {showOnScreenButtons ? 'ON' : 'OFF'}
+            </button>
           </div>
         </div>
 

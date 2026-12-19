@@ -20,6 +20,7 @@ import {
   recordChampionshipRoundResult,
 } from './championshipScoring';
 import { createPlaygamaBridgeClient } from './playgamaBridge';
+import { classifySwipeAction } from './swipeInput';
 import { SOLO_CHASE_WORLDS, getSoloChaseWorld } from './soloChaseWorlds';
 import {
   BRIDGE_WIDTH,
@@ -1466,6 +1467,10 @@ test('Solo corner turning stays clamped inside 9m deck, Chaser smoothly rounds c
     mysteryCube: dummyTex,
     contactShadow: dummyTex,
     sunbeam: dummyTex,
+    acUnitMetal: dummyTex,
+    crateWood: dummyTex,
+    barrierStripe: dummyTex,
+    coinFace: dummyTex,
     buildingFacades: [dummyTex, dummyTex, dummyTex],
     dispose: () => {},
   };
@@ -1804,6 +1809,174 @@ test('Race Championship awards 25/20/15/10 points per round across R1-R3 and cro
   assert.equal(layout.slots[0].runnerId, 'rival_1', 'Overall 2nd (60 pts) on left 2nd step');
   assert.equal(layout.slots[1].runnerId, 'player', 'Overall 1st (70 pts) on center Trophy step');
   assert.equal(layout.hiddenRunnerIds.length, 1, '4th overall racer hidden from 3-winner podium');
+});
+
+test('classifySwipeAction handles lane switching, grounded jump, airborne double jump, and slide/fast-fall', () => {
+  assert.equal(
+    classifySwipeAction({ dx: 6, dy: -8, thresholdPx: 18, isGroundedOrCoyote: true }),
+    null,
+    'Tiny jitter below threshold is ignored',
+  );
+  assert.equal(
+    classifySwipeAction({ dx: -24, dy: -4, thresholdPx: 18, isGroundedOrCoyote: true }),
+    'left',
+  );
+  assert.equal(
+    classifySwipeAction({ dx: 26, dy: 5, thresholdPx: 18, isGroundedOrCoyote: false }),
+    'right',
+  );
+  assert.equal(
+    classifySwipeAction({ dx: 3, dy: -22, thresholdPx: 18, isGroundedOrCoyote: true }),
+    'jump',
+  );
+  assert.equal(
+    classifySwipeAction({ dx: -2, dy: -22, thresholdPx: 18, isGroundedOrCoyote: false }),
+    'double_jump',
+    'Swiping up mid-air immediately triggers Double Jump',
+  );
+  assert.equal(
+    classifySwipeAction({ dx: 2, dy: 24, thresholdPx: 18, isGroundedOrCoyote: true }),
+    'slide',
+  );
+  assert.equal(
+    classifySwipeAction({ dx: 1, dy: 24, thresholdPx: 18, isGroundedOrCoyote: false }),
+    'slide',
+    'Swiping down mid-air triggers fast-fall via slide action',
+  );
+});
+
+test('City worlds maintain correct S-bend winding, world-scaled facade UVs, grounded skyline clearance, and all landmark types', () => {
+  const mkDummyTex = () => new THREE.Texture() as unknown as THREE.CanvasTexture;
+  const makeDummyTextures = (): ProceduralTextureSet => ({
+    rooftopDeck: mkDummyTex(),
+    rooftopBump: mkDummyTex(),
+    woodPlank: mkDummyTex(),
+    hazardPipe: mkDummyTex(),
+    speedRamp: mkDummyTex(),
+    chevronLeft: mkDummyTex(),
+    chevronRight: mkDummyTex(),
+    checkeredBanner: mkDummyTex(),
+    startLineBanner: mkDummyTex(),
+    mysteryCube: mkDummyTex(),
+    contactShadow: mkDummyTex(),
+    sunbeam: mkDummyTex(),
+    acUnitMetal: mkDummyTex(),
+    crateWood: mkDummyTex(),
+    barrierStripe: mkDummyTex(),
+    coinFace: mkDummyTex(),
+    buildingFacades: [mkDummyTex(), mkDummyTex(), mkDummyTex()],
+    dispose() {},
+  });
+
+  // Cover all major landmark types and scenery styles across World Tour cities
+  const sampleCityIds = [1, 2, 3, 4, 14, 21]; // Tokyo, Mumbai, New York, Paris, Kyoto (torii), Singapore (supertree)
+  const seenLandmarks = new Set<string>();
+  const allLandmarkCities = WORLD_TOUR_50.filter((c) => {
+    if (seenLandmarks.has(c.landmarkType)) return false;
+    seenLandmarks.add(c.landmarkType);
+    return true;
+  });
+  const citiesToAudit = new Map<number, (typeof WORLD_TOUR_50)[number]>();
+  for (const id of sampleCityIds) {
+    const c = WORLD_TOUR_50.find((x) => x.id === id);
+    if (c) citiesToAudit.set(c.id, c);
+  }
+  for (const c of allLandmarkCities) {
+    citiesToAudit.set(c.id, c);
+  }
+
+  const tmpA = new THREE.Vector3();
+  const tmpB = new THREE.Vector3();
+  const tmpC = new THREE.Vector3();
+  const tmpAB = new THREE.Vector3();
+  const tmpAC = new THREE.Vector3();
+  const tmpN = new THREE.Vector3();
+  const tmpMat = new THREE.Matrix4();
+  const tmpPos = new THREE.Vector3();
+  const tmpScale = new THREE.Vector3();
+  const tmpQuat = new THREE.Quaternion();
+
+  for (const city of citiesToAudit.values()) {
+    const track = buildWorldTourTrack(city.id);
+    const textures = makeDummyTextures();
+    const world = buildThemedWorld(track, textures, city.worldConfig, {
+      trainColor: city.trainColor,
+      trainAccent: city.trainAccent,
+      landmarkType: city.landmarkType,
+    });
+
+    let facadeTiledFound = false;
+    let skylineChecked = 0;
+
+    world.worldGroup.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      const geo = obj.geometry;
+
+      // Verify any S-bend top deck strip triangles have strictly upward CCW winding (not backface-culled!)
+      const normalAttr = geo.attributes.normal;
+      const indexAttr = geo.index;
+      if (normalAttr && indexAttr && geo.attributes.position && obj.parent === world.worldGroup && !(geo instanceof THREE.BoxGeometry) && !(geo instanceof THREE.PlaneGeometry) && !(geo instanceof THREE.CylinderGeometry) && !(geo instanceof THREE.SphereGeometry) && !(geo instanceof THREE.ConeGeometry) && !(geo instanceof THREE.TorusGeometry)) {
+        const posAttr = geo.attributes.position;
+        for (let t = 0; t + 2 < indexAttr.count; t += 3) {
+          const i0 = indexAttr.getX(t);
+          const i1 = indexAttr.getX(t + 1);
+          const i2 = indexAttr.getX(t + 2);
+          // Only inspect top-facing triangles (where vertex normals are straight up)
+          if (normalAttr.getY(i0) > 0.9 && normalAttr.getY(i1) > 0.9 && normalAttr.getY(i2) > 0.9) {
+            tmpA.fromBufferAttribute(posAttr, i0);
+            tmpB.fromBufferAttribute(posAttr, i1);
+            tmpC.fromBufferAttribute(posAttr, i2);
+            tmpAB.subVectors(tmpB, tmpA);
+            tmpAC.subVectors(tmpC, tmpA);
+            tmpN.crossVectors(tmpAB, tmpAC);
+            assert.ok(
+              tmpN.y > 0,
+              `${city.name}: S-bend top deck triangle ${t / 3} has inverted normal y=${tmpN.y}`,
+            );
+          }
+        }
+      }
+
+      // Verify wide/tall building box geometries use world-scaled repeated UVs (not stretched [0,1])
+      if (geo instanceof THREE.BoxGeometry && geo.attributes.uv) {
+        const uv = geo.attributes.uv;
+        let maxUv = 0;
+        for (let i = 0; i < uv.count; i++) {
+          maxUv = Math.max(maxUv, uv.getX(i), uv.getY(i));
+        }
+        if (maxUv > 1.5) facadeTiledFound = true;
+      }
+    });
+
+    // Verify skyline InstancedMesh instances are grounded to city floor (bottom <= -44) & clear of every track lane
+    for (const child of world.sceneryGroup.children) {
+      if (!(child instanceof THREE.InstancedMesh)) continue;
+      for (let i = 0; i < child.count; i++) {
+        child.getMatrixAt(i, tmpMat);
+        tmpMat.decompose(tmpPos, tmpQuat, tmpScale);
+        const bottomY = tmpPos.y - tmpScale.y * 0.5;
+        assert.ok(
+          bottomY <= -44,
+          `${city.name}: skyline tower ${i} floats at bottomY=${bottomY.toFixed(2)} above cityGround=-45`,
+        );
+        const halfExtent = Math.max(tmpScale.x, tmpScale.z) * 0.5;
+        for (const seg of track.segments) {
+          const p = sampleSegment(seg, seg.length * 0.5, 0);
+          const dx = Math.abs(tmpPos.x - p.x);
+          const dz = Math.abs(tmpPos.z - p.z);
+          assert.ok(
+            dx > halfExtent + seg.width * 0.5 + 4 || dz > halfExtent + seg.width * 0.5 + 4,
+            `${city.name}: skyline tower ${i} intersects track segment ${seg.index}`,
+          );
+        }
+        skylineChecked++;
+      }
+    }
+
+    assert.equal(facadeTiledFound, true, `${city.name}: uses tiled world-scaled building facade UVs`);
+    assert.ok(skylineChecked > 0, `${city.name}: renders grounded distant skyline ring`);
+    world.dispose();
+  }
 });
 
 

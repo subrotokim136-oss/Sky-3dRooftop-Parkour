@@ -5,16 +5,20 @@ import { SettingsGearIcon } from './Icons';
 interface LobbySettingsModalProps {
   audioSettings: AudioSettings;
   graphicsQuality: GraphicsQuality;
+  showOnScreenButtons: boolean;
   onChangeAudio: (next: AudioSettings) => void;
   onChangeQuality: (q: GraphicsQuality) => void;
+  onToggleOnScreenButtons: () => void;
   onClose: () => void;
 }
 
 export const LobbySettingsModal: React.FC<LobbySettingsModalProps> = ({
   audioSettings,
   graphicsQuality,
+  showOnScreenButtons,
   onChangeAudio,
   onChangeQuality,
+  onToggleOnScreenButtons,
   onClose,
 }) => {
   return (
@@ -133,6 +137,29 @@ export const LobbySettingsModal: React.FC<LobbySettingsModalProps> = ({
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* On-Screen Buttons Toggle */}
+          <div className="bg-white border-2 border-[#0f172a] rounded-2xl p-3.5 flex items-center justify-between gap-2">
+            <div>
+              <div className="font-display text-sm font-bold">On-Screen Buttons</div>
+              <div className="text-[11px] font-bold text-[#64748b]">
+                Swipe works anytime; show tap buttons
+              </div>
+            </div>
+            <button
+              type="button"
+              data-testid="toggle-onscreen-buttons"
+              aria-pressed={showOnScreenButtons}
+              onClick={onToggleOnScreenButtons}
+              className={`cursor-pointer px-3.5 py-1.5 rounded-xl text-xs font-extrabold border-2 border-[#0f172a] whitespace-nowrap ${
+                showOnScreenButtons
+                  ? 'bg-[#14b8a6] text-white'
+                  : 'bg-[#e2e8f0] text-[#334155]'
+              }`}
+            >
+              {showOnScreenButtons ? 'ON' : 'OFF'}
+            </button>
           </div>
         </div>
       </div>

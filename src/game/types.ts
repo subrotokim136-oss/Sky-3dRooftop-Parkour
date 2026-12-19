@@ -433,6 +433,7 @@ export interface HudSnapshot {
   relicHeldBy: 'guard' | 'player';
   chaserName: string;
   snatchItem: string;
+  hitFlashSeq: number;
 }
 
 export interface WorldTourCity {

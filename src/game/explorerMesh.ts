@@ -1577,15 +1577,19 @@ export function createExplorerCharacter(
         }
       }
 
-      // Landing squash-and-stretch recovery
+      // Punchy squash-and-stretch feedback on landing, jump takeoff & slide
       if (!rig.wasGrounded && state.grounded) {
-        rig.scaleX = 1.1;
-        rig.scaleY = 0.87;
-        rig.scaleZ = 1.1;
+        rig.scaleX = 1.16;
+        rig.scaleY = 0.81;
+        rig.scaleZ = 1.16;
       } else if (rig.wasGrounded && !state.grounded && state.vy > 1) {
-        rig.scaleX = 0.93;
-        rig.scaleY = 1.08;
-        rig.scaleZ = 0.93;
+        rig.scaleX = 0.89;
+        rig.scaleY = 1.14;
+        rig.scaleZ = 0.89;
+      } else if (state.slideTimer > 0 && state.grounded) {
+        rig.scaleX = 1.07;
+        rig.scaleY = 0.9;
+        rig.scaleZ = 1.07;
       }
       rig.wasGrounded = state.grounded;
 

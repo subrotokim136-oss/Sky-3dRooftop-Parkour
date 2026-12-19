@@ -64,6 +64,34 @@ function makeTiledBoxGeometry(
   return geo;
 }
 
+function makeFacadeBoxGeometry(
+  width: number,
+  height: number,
+  depth: number,
+  tileW = 14,
+  tileH = 14,
+): THREE.BoxGeometry {
+  const geo = new THREE.BoxGeometry(width, height, depth);
+  const uv = geo.attributes.uv;
+  const norm = geo.attributes.normal;
+  const repX = Math.max(0.5, width / tileW);
+  const repZ = Math.max(0.5, depth / tileW);
+  const repY = Math.max(0.5, height / tileH);
+  for (let i = 0; i < uv.count; i++) {
+    const nx = Math.abs(norm.getX(i));
+    const ny = Math.abs(norm.getY(i));
+    if (ny > 0.5) {
+      uv.setXY(i, uv.getX(i) * 0.04, uv.getY(i) * 0.04);
+    } else if (nx > 0.5) {
+      uv.setXY(i, uv.getX(i) * repZ, uv.getY(i) * repY);
+    } else {
+      uv.setXY(i, uv.getX(i) * repX, uv.getY(i) * repY);
+    }
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
 function buildSBendDeckGeometry(
   seg: TrackSegment,
   slices = 28,
@@ -76,7 +104,7 @@ function buildSBendDeckGeometry(
   const uvs: number[] = [];
   const indices: number[] = [];
 
-  // 1. Top surface strip (at pose.y)
+  // 1. Top surface strip (at pose.y, CCW upward winding for forward = -Z, right = +X)
   for (let i = 0; i <= slices; i++) {
     const s = (i / slices) * seg.length;
     const pose = sampleSegment(seg, s, 0);
@@ -95,10 +123,10 @@ function buildSBendDeckGeometry(
     const b = a + 1;
     const c = a + 2;
     const d = a + 3;
-    indices.push(a, c, b, b, c, d);
+    indices.push(a, b, c, b, d, c);
   }
 
-  // 2. Left side vertical skirt (-halfW, from pose.y down to pose.y - deckDepth)
+  // 2. Left side vertical skirt (-halfW, outward normal -right)
   const leftBase = positions.length / 3;
   for (let i = 0; i <= slices; i++) {
     const s = (i / slices) * seg.length;
@@ -115,10 +143,10 @@ function buildSBendDeckGeometry(
     const b = a + 1;
     const c = a + 2;
     const d = a + 3;
-    indices.push(a, b, c, b, d, c);
+    indices.push(a, c, b, b, c, d);
   }
 
-  // 3. Right side vertical skirt (+halfW, from pose.y down to pose.y - deckDepth)
+  // 3. Right side vertical skirt (+halfW, outward normal +right)
   const rightBase = positions.length / 3;
   for (let i = 0; i <= slices; i++) {
     const s = (i / slices) * seg.length;
@@ -135,7 +163,7 @@ function buildSBendDeckGeometry(
     const b = a + 1;
     const c = a + 2;
     const d = a + 3;
-    indices.push(a, c, b, b, c, d);
+    indices.push(a, b, c, b, d, c);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -174,9 +202,17 @@ function buildSBendCurbGeometry(
   for (let i = 0; i < slices; i++) {
     const base = i * 4;
     const next = base + 4;
-    indices.push(base + 1, next + 1, base + 2, base + 2, next + 1, next + 2);
-    indices.push(base + 0, next + 0, base + 1, base + 1, next + 0, next + 1);
-    indices.push(base + 2, next + 2, base + 3, base + 3, next + 2, next + 3);
+    if (side === -1) {
+      // Left curb: out - in is along -right
+      indices.push(base + 1, next + 1, base + 2, base + 2, next + 1, next + 2);
+      indices.push(base + 0, next + 0, base + 1, base + 1, next + 0, next + 1);
+      indices.push(base + 2, next + 2, base + 3, base + 3, next + 2, next + 3);
+    } else {
+      // Right curb: out - in is along +right (reverse winding so normals face outward/upward)
+      indices.push(base + 1, base + 2, next + 1, base + 2, next + 2, next + 1);
+      indices.push(base + 0, base + 1, next + 0, base + 1, next + 1, next + 0);
+      indices.push(base + 2, base + 3, next + 2, base + 3, next + 3, next + 2);
+    }
   }
 
   const geo = new THREE.BufferGeometry();
@@ -286,10 +322,10 @@ export function buildThemedWorld(
   // Shared Themed PBR Materials (zero texture cloning!)
   const deckBaseMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: isAdventure ? 0xd9cfbe : 0xffffff,
+      color: isAdventure ? 0xd9cfbe : 0xdde3eb,
       map: textures.rooftopDeck,
       bumpMap: textures.rooftopBump,
-      bumpScale: isAdventure ? 0.11 : 0.04,
+      bumpScale: isAdventure ? 0.11 : 0.08,
       roughness: isAdventure
         ? 0.9
         : worldConfig.deckPattern === 'ice' || worldConfig.deckPattern === 'glass'
@@ -385,48 +421,73 @@ export function buildThemedWorld(
   );
   const acBodyMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: worldConfig.acColor,
-      roughness: 0.56,
-      metalness: 0.2,
+      color: 0xffffff,
+      map: textures.acUnitMetal,
+      roughness: 0.36,
+      metalness: 0.56,
     }),
   );
   const acAccentMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: worldConfig.acAccent,
-      roughness: 0.45,
-      metalness: 0.12,
+      roughness: 0.42,
+      metalness: 0.25,
     }),
   );
   const acGrilleMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x1e293b,
-      roughness: 0.45,
-      metalness: 0.5,
+      roughness: 0.38,
+      metalness: 0.65,
     }),
   );
   const acCopperMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xd97706,
-      roughness: 0.3,
-      metalness: 0.78,
+      roughness: 0.26,
+      metalness: 0.82,
     }),
   );
   const rebarMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x7c2d12,
-      roughness: 0.75,
-      metalness: 0.55,
+      roughness: 0.72,
+      metalness: 0.58,
     }),
   );
   const speedRampMaterial = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: textures.speedRamp,
-      emissive: 0x0284c7,
+      emissive: 0x06b6d4,
       emissiveMap: textures.speedRamp,
-      emissiveIntensity: 0.65,
-      roughness: 0.45,
-      metalness: 0.15,
+      emissiveIntensity: 0.92,
+      roughness: 0.3,
+      metalness: 0.28,
+    }),
+  );
+  const rampGlowRailMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.05,
+      roughness: 0.22,
+      metalness: 0.4,
+    }),
+  );
+  const railingMetalMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      roughness: 0.34,
+      metalness: 0.74,
+    }),
+  );
+  const beaconRedMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xef4444,
+      emissive: 0xef4444,
+      emissiveIntensity: 1.35,
+      roughness: 0.2,
     }),
   );
   const turnInlayMat = trackMat(
@@ -442,11 +503,18 @@ export function buildThemedWorld(
       new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: tex,
-        roughness: 0.78,
-        metalness: 0.06,
+        roughness: 0.42,
+        metalness: 0.36,
       }),
     ),
   );
+
+  // Shared low-poly rooftop edge detail geometries (strictly outside playable lane)
+  const edgeRailPostGeo = trackGeo(new THREE.BoxGeometry(0.08, 0.72, 0.08));
+  const edgeRailBarGeo = trackGeo(new THREE.BoxGeometry(0.07, 0.07, 1.0));
+  const edgeVentBoxGeo = trackGeo(new THREE.BoxGeometry(0.46, 0.42, 0.86));
+  const edgeAntennaGeo = trackGeo(new THREE.CylinderGeometry(0.025, 0.05, 3.6, 5));
+  const edgeBeaconGeo = trackGeo(new THREE.SphereGeometry(0.09, 6, 6));
 
   const SOLO_VISUAL_WIDTH = 9.0;
   const SOLO_WALL_OFFSET = SOLO_VISUAL_WIDTH * 0.5 + 6.9; // 11.4m (leaves wide shallow water trench outside 9.0m deck)
@@ -565,7 +633,7 @@ export function buildThemedWorld(
     const towerHeight = 46;
     const bMat = buildingMaterials[facadeIdx % buildingMaterials.length];
     const tower = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(seg.width + 1.4, towerHeight, spanLen)),
+      trackGeo(makeFacadeBoxGeometry(seg.width + 1.4, towerHeight, spanLen, 14, 14)),
       bMat,
     );
     tower.position.set(0, -0.52 - towerHeight * 0.5, 0);
@@ -574,15 +642,45 @@ export function buildThemedWorld(
     const paraGeo = trackGeo(new THREE.BoxGeometry(0.44, 0.58, spanLen));
     const capGeo = trackGeo(new THREE.BoxGeometry(0.52, 0.14, spanLen));
     for (const side of [-1, 1]) {
+      const wallX = side * (seg.width * 0.5 + 0.21);
       const wall = new THREE.Mesh(paraGeo, parapetMat);
-      wall.position.set(side * (seg.width * 0.5 + 0.21), 0.24, 0);
+      wall.position.set(wallX, 0.24, 0);
       wall.castShadow = true;
       wall.receiveShadow = true;
       spanGroup.add(wall);
 
       const cap = new THREE.Mesh(capGeo, parapetCapMat);
-      cap.position.set(side * (seg.width * 0.5 + 0.21), 0.56, 0);
+      cap.position.set(wallX, 0.56, 0);
       spanGroup.add(cap);
+
+      // Lightweight rooftop edge details (tubular railing, compact vents, outer antennas)
+      const railX = side * (seg.width * 0.5 + 0.24);
+      const topBar = new THREE.Mesh(edgeRailBarGeo, railingMetalMat);
+      topBar.scale.set(1, 1, Math.max(0.4, spanLen - 0.6));
+      topBar.position.set(railX, 1.02, 0);
+      spanGroup.add(topBar);
+
+      const postCount = Math.max(2, Math.floor(spanLen / 5.5) + 1);
+      for (let pi = 0; pi < postCount; pi++) {
+        const pz = -spanLen * 0.5 + 0.5 + (pi / Math.max(1, postCount - 1)) * Math.max(0, spanLen - 1.0);
+        const post = new THREE.Mesh(edgeRailPostGeo, railingMetalMat);
+        post.position.set(railX, 0.86, pz);
+        spanGroup.add(post);
+
+        // Alternate outer low exhaust vent & occasional tall thin antenna safely outside the lane
+        if (pi % 3 === 1 && spanLen > 8) {
+          const vent = new THREE.Mesh(edgeVentBoxGeo, acBodyMat);
+          vent.position.set(side * (seg.width * 0.5 + 0.68), 0.22, pz);
+          spanGroup.add(vent);
+        } else if (pi === Math.floor(postCount / 2) && (seg.index + (side > 0 ? 1 : 0)) % 2 === 0 && spanLen > 12) {
+          const mast = new THREE.Mesh(edgeAntennaGeo, railingMetalMat);
+          mast.position.set(side * (seg.width * 0.5 + 0.72), 2.1, pz);
+          spanGroup.add(mast);
+          const tip = new THREE.Mesh(edgeBeaconGeo, beaconRedMat);
+          tip.position.set(side * (seg.width * 0.5 + 0.72), 3.92, pz);
+          spanGroup.add(tip);
+        }
+      }
     }
 
     worldGroup.add(spanGroup);
@@ -768,75 +866,158 @@ export function buildThemedWorld(
           );
 
           const lm = tourTheme.landmarkType;
+          const bannerTopY = 6.22; // Banner sits centered at 5.45 with height 1.55
+          const pillarHalfX = effectiveWidth * 0.5 + 0.2;
           if (lm === 'torii') {
-            const topBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(effectiveWidth + 3.4, 0.65, 0.9)), redMat);
-            topBeam.position.set(0, 7.55, 0);
-            archGroup.add(topBeam);
-            const subBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(effectiveWidth + 1.8, 0.42, 0.68)), redMat);
-            subBeam.position.set(0, 6.72, 0);
+            // Vertical connector posts joining arch pillars firmly to both Torii crossbeams
+            const postGeo = trackGeo(new THREE.BoxGeometry(0.68, 1.8, 0.68));
+            for (const sx of [-pillarHalfX * 0.72, pillarHalfX * 0.72]) {
+              const post = new THREE.Mesh(postGeo, redMat);
+              post.position.set(sx, bannerTopY + 0.85, 0);
+              archGroup.add(post);
+            }
+            const subBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(effectiveWidth + 2.0, 0.42, 0.68)), redMat);
+            subBeam.position.set(0, 6.82, 0);
             archGroup.add(subBeam);
+            const topBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(effectiveWidth + 3.6, 0.62, 0.92)), redMat);
+            topBeam.position.set(0, 7.62, 0);
+            archGroup.add(topBeam);
+            const capBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(effectiveWidth + 4.1, 0.24, 1.06)), acGrilleMat);
+            capBar.position.set(0, 7.98, 0);
+            archGroup.add(capBar);
+            // Center tablet plaque tying subBeam and topBeam together
+            const tablet = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 0.9, 0.46)), goldMat);
+            tablet.position.set(0, 7.22, 0);
+            archGroup.add(tablet);
           } else if (lm === 'pyramid') {
-            const pyrGeo = trackGeo(new THREE.ConeGeometry(2.4, 3.6, 4));
-            for (const sx of [-3.4, 3.4]) {
+            const pedGeo = trackGeo(new THREE.BoxGeometry(3.5, 0.42, 2.2));
+            const pyrGeo = trackGeo(new THREE.ConeGeometry(2.05, 3.2, 4));
+            for (const sx of [-3.6, 3.6]) {
+              const ped = new THREE.Mesh(pedGeo, lmBodyMat);
+              ped.position.set(sx, bannerTopY + 0.16, 0);
+              archGroup.add(ped);
               const pyr = new THREE.Mesh(pyrGeo, goldMat);
-              pyr.position.set(sx, 8.0, 0);
+              pyr.position.set(sx, bannerTopY + 0.37 + 1.6, 0);
               pyr.rotation.y = Math.PI / 4;
               archGroup.add(pyr);
             }
           } else if (lm === 'tower') {
-            const spire = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.4, 5.4, 4)), lmAccentMat);
-            spire.position.set(0, 9.0, 0);
-            archGroup.add(spire);
-            const obsDeck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.6, 1.8, 0.6, 12)), goldMat);
-            obsDeck.position.set(0, 7.6, 0);
+            // Solid tapered neck connecting banner top to observation deck & spire
+            const neck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.95, 1.75, 1.48, 8)), lmBodyMat);
+            neck.position.set(0, bannerTopY + 0.72, 0);
+            archGroup.add(neck);
+            const obsDeck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.85, 1.45, 0.56, 12)), goldMat);
+            obsDeck.position.set(0, bannerTopY + 1.56, 0);
             archGroup.add(obsDeck);
+            const spire = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.1, 4.6, 4)), lmAccentMat);
+            spire.position.set(0, bannerTopY + 1.82 + 2.3, 0);
+            spire.rotation.y = Math.PI / 4;
+            archGroup.add(spire);
+            const tip = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.24, 8, 8)), beaconRedMat);
+            tip.position.set(0, bannerTopY + 6.52, 0);
+            archGroup.add(tip);
           } else if (lm === 'dome' || lm === 'palace') {
-            const domeGeo = trackGeo(new THREE.SphereGeometry(1.45, 14, 10));
-            const centerDome = new THREE.Mesh(domeGeo, goldMat);
-            centerDome.position.set(0, 7.6, 0);
+            // Grounded cylindrical drums supporting half-sphere domes + gold spire finials
+            const centerDrum = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.48, 1.58, 0.85, 16)), lmBodyMat);
+            centerDrum.position.set(0, bannerTopY + 0.4, 0);
+            archGroup.add(centerDrum);
+            const centerDome = new THREE.Mesh(
+              trackGeo(new THREE.SphereGeometry(1.45, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+              goldMat,
+            );
+            centerDome.position.set(0, bannerTopY + 0.76, 0);
             archGroup.add(centerDome);
-            for (const sx of [-3.6, 3.6]) {
-              const sideDome = new THREE.Mesh(domeGeo, lmAccentMat);
-              sideDome.scale.setScalar(0.75);
-              sideDome.position.set(sx, 7.4, 0);
-              archGroup.add(sideDome);
+            const centerFinial = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.2, 0.9, 6)), goldMat);
+            centerFinial.position.set(0, bannerTopY + 2.55, 0);
+            archGroup.add(centerFinial);
+            const sideDrumGeo = trackGeo(new THREE.CylinderGeometry(1.02, 1.1, 0.7, 14));
+            const sideDomeGeo = trackGeo(new THREE.SphereGeometry(1.0, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.56));
+            const sideFinialGeo = trackGeo(new THREE.ConeGeometry(0.14, 0.68, 6));
+            for (const sx of [-3.8, 3.8]) {
+              const sDrum = new THREE.Mesh(sideDrumGeo, lmBodyMat);
+              sDrum.position.set(sx, bannerTopY + 0.32, 0);
+              archGroup.add(sDrum);
+              const sDome = new THREE.Mesh(sideDomeGeo, lmAccentMat);
+              sDome.position.set(sx, bannerTopY + 0.62, 0);
+              archGroup.add(sDome);
+              const sFin = new THREE.Mesh(sideFinialGeo, goldMat);
+              sFin.position.set(sx, bannerTopY + 1.9, 0);
+              archGroup.add(sFin);
             }
           } else if (lm === 'bridge') {
+            const radius = effectiveWidth * 0.48;
             const archRing = new THREE.Mesh(
-              trackGeo(new THREE.TorusGeometry(effectiveWidth * 0.5, 0.34, 8, 22, Math.PI)),
+              trackGeo(new THREE.TorusGeometry(radius, 0.34, 8, 28, Math.PI)),
               lmBodyMat,
             );
-            archRing.position.set(0, 6.2, 0);
+            archRing.position.set(0, bannerTopY, 0);
             archGroup.add(archRing);
+            // Vertical suspender cables tying bridge arch cleanly down to the banner deck
+            for (let c = -3; c <= 3; c++) {
+              const cx = (c / 4) * radius;
+              const ch = Math.sqrt(Math.max(0.1, radius * radius - cx * cx));
+              const cable = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.06, ch, 6)), goldMat);
+              cable.position.set(cx, bannerTopY + ch * 0.5, 0);
+              archGroup.add(cable);
+            }
           } else if (lm === 'windmill') {
+            // Sturdy tapered tower rising flush from banner top up to blade hub
+            const tower = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.75, 1.35, 2.35, 8)), lmBodyMat);
+            tower.position.set(0, bannerTopY + 1.15, 0);
+            archGroup.add(tower);
+            const cap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.88, 0.9, 8)), redMat);
+            cap.position.set(0, bannerTopY + 2.75, 0);
+            archGroup.add(cap);
+            const axle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.24, 0.72, 10)), goldMat);
+            axle.rotation.x = Math.PI / 2;
+            axle.position.set(0, bannerTopY + 2.05, 0.48);
+            archGroup.add(axle);
+
             windmillBlades = new THREE.Group();
-            windmillBlades.position.set(0, 8.2, 0.55);
-            const bladeGeo = trackGeo(new THREE.BoxGeometry(0.45, 3.2, 0.14));
+            windmillBlades.position.set(0, bannerTopY + 2.05, 0.78);
+            const nose = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.32, 10, 8)), goldMat);
+            windmillBlades.add(nose);
+            const bladeGeo = trackGeo(new THREE.BoxGeometry(0.46, 3.0, 0.12));
             for (let b = 0; b < 4; b++) {
               const blade = new THREE.Mesh(bladeGeo, lmAccentMat);
               blade.rotation.z = (b * Math.PI) / 2;
               blade.position.set(
-                Math.sin((b * Math.PI) / 2) * 1.4,
-                Math.cos((b * Math.PI) / 2) * 1.4,
+                Math.sin((b * Math.PI) / 2) * 1.48,
+                Math.cos((b * Math.PI) / 2) * 1.48,
                 0,
               );
               windmillBlades.add(blade);
             }
             archGroup.add(windmillBlades);
           } else if (lm === 'supertree') {
-            const canopyGeo = trackGeo(new THREE.CylinderGeometry(2.6, 0.65, 1.5, 10));
+            const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.38, 0.62, 1.55, 10));
+            const canopyGeo = trackGeo(new THREE.CylinderGeometry(2.4, 0.65, 1.25, 12));
+            const rimGeo = trackGeo(new THREE.TorusGeometry(2.38, 0.12, 8, 20));
             for (const sx of [-4.2, 4.2]) {
+              const trunk = new THREE.Mesh(trunkGeo, lmBodyMat);
+              trunk.position.set(sx, bannerTopY + 0.72, 0);
+              archGroup.add(trunk);
               const canopy = new THREE.Mesh(canopyGeo, lmAccentMat);
-              canopy.position.set(sx, 7.4, 0);
+              canopy.position.set(sx, bannerTopY + 1.95, 0);
               archGroup.add(canopy);
+              const rim = new THREE.Mesh(rimGeo, goldMat);
+              rim.rotation.x = Math.PI / 2;
+              rim.position.set(sx, bannerTopY + 2.55, 0);
+              archGroup.add(rim);
             }
           } else {
-            // Arch / Colosseum / Festival crown star
-            const crown = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(1.45, 0)), goldMat);
-            crown.position.set(0, 7.9, 0);
+            // Arch / Colosseum / Festival grounded crown pedestal + floating-free jewel star
+            const pedBase = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.1, 1.45, 0.62, 8)), lmBodyMat);
+            pedBase.position.set(0, bannerTopY + 0.28, 0);
+            archGroup.add(pedBase);
+            const pedStem = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.34, 0.52, 0.95, 8)), goldMat);
+            pedStem.position.set(0, bannerTopY + 0.98, 0);
+            archGroup.add(pedStem);
+            const crown = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(1.25, 0)), goldMat);
+            crown.position.set(0, bannerTopY + 2.15, 0);
             archGroup.add(crown);
-            const halo = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(2.1, 0.16, 8, 20)), lmAccentMat);
-            halo.position.set(0, 7.9, 0);
+            const halo = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.85, 0.14, 8, 24)), lmAccentMat);
+            halo.position.set(0, bannerTopY + 2.15, 0);
             archGroup.add(halo);
           }
         }
@@ -993,7 +1174,7 @@ export function buildThemedWorld(
         cornerGroup.add(turnInlay);
 
         const tower = new THREE.Mesh(
-          trackGeo(new THREE.BoxGeometry(CORNER_SIZE, 46, CORNER_SIZE)),
+          trackGeo(makeFacadeBoxGeometry(CORNER_SIZE, 46, CORNER_SIZE, 14, 14)),
           buildingMaterials[seg.index % buildingMaterials.length],
         );
         tower.position.set(0, -0.54 - 23, 0);
@@ -1027,12 +1208,33 @@ export function buildThemedWorld(
         signGroup.add(signFace);
 
         const outerSide = seg.turnDir === 'left' ? 1 : -1;
-        const outerRail = new THREE.Mesh(
-          trackGeo(new THREE.BoxGeometry(0.45, 0.72, CORNER_SIZE)),
+        const outerWall = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.45, 0.58, CORNER_SIZE)),
+          parapetMat,
+        );
+        outerWall.position.set(outerSide * (CORNER_SIZE * 0.5 - 0.22), 0.24, 0);
+        cornerGroup.add(outerWall);
+
+        const outerCap = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.52, 0.14, CORNER_SIZE)),
           parapetCapMat,
         );
-        outerRail.position.set(outerSide * (CORNER_SIZE * 0.5 - 0.22), 0.36, 0);
-        cornerGroup.add(outerRail);
+        outerCap.position.set(outerSide * (CORNER_SIZE * 0.5 - 0.22), 0.56, 0);
+        cornerGroup.add(outerCap);
+
+        const backWall = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(CORNER_SIZE, 0.58, 0.45)),
+          parapetMat,
+        );
+        backWall.position.set(0, 0.24, -CORNER_SIZE * 0.5 + 0.22);
+        cornerGroup.add(backWall);
+
+        const backCap = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(CORNER_SIZE, 0.14, 0.52)),
+          parapetCapMat,
+        );
+        backCap.position.set(0, 0.56, -CORNER_SIZE * 0.5 + 0.22);
+        cornerGroup.add(backCap);
 
         cornerGroup.add(signGroup);
       }
@@ -1152,10 +1354,10 @@ export function buildThemedWorld(
         const p = sampleSegment(seg, s, 0);
         const alt = k % 2;
         const pillarW = isAdventure ? effectiveWidth - 0.14 - alt * 0.04 : effectiveWidth + 1.4 - alt * 0.04;
-        const pillar = new THREE.Mesh(
-          trackGeo(new THREE.BoxGeometry(pillarW, pHeight, blockLen)),
-          bMat,
-        );
+        const pillarGeo = isAdventure
+          ? trackGeo(new THREE.BoxGeometry(pillarW, pHeight, blockLen))
+          : trackGeo(makeFacadeBoxGeometry(pillarW, pHeight, blockLen, 14, 14));
+        const pillar = new THREE.Mesh(pillarGeo, bMat);
         pillar.position.set(p.x, p.y - deckDepth - pHeight * 0.5 - alt * 0.015, p.z);
         pillar.rotation.y = p.yaw;
         pillar.receiveShadow = true;
@@ -1209,30 +1411,39 @@ export function buildThemedWorld(
   const acFootGeo = trackGeo(new THREE.BoxGeometry(0.3, 0.14, 1.72));
   const acHousingGeo = trackGeo(new THREE.BoxGeometry(1.88, 1.14, 1.74));
   const acShroudGeo = trackGeo(new THREE.CylinderGeometry(0.62, 0.66, 0.14, 12));
-  const acFrontGrilleGeo = trackGeo(new THREE.BoxGeometry(1.42, 0.72, 0.08));
   const acAccentGeo = trackGeo(new THREE.BoxGeometry(1.9, 0.14, 0.16));
   const acCopperGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 0.82, 6));
 
   // Additional distinct obstacle materials & shared sub-geometries
   const barrierRedMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.48, metalness: 0.1 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: textures.barrierStripe,
+      roughness: 0.36,
+      metalness: 0.18,
+    }),
   );
   const barrierWhiteMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55, metalness: 0.08 }),
+    new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.52, metalness: 0.1 }),
   );
   const beaconAmberMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xfacc15,
       emissive: 0xf59e0b,
-      emissiveIntensity: 0.85,
+      emissiveIntensity: 0.95,
       roughness: 0.25,
     }),
   );
   const crateWoodMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.78, metalness: 0.05 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: textures.crateWood,
+      roughness: 0.68,
+      metalness: 0.06,
+    }),
   );
   const crateTrimMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.72, metalness: 0.12 }),
+    new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.65, metalness: 0.2 }),
   );
   const cyberBodyMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x1e1b4b, roughness: 0.32, metalness: 0.65 }),
@@ -1592,12 +1803,8 @@ export function buildThemedWorld(
           shroud.position.set(0, 1.32, 0);
           obsGroup.add(shroud);
 
-          const frontGrille = new THREE.Mesh(acFrontGrilleGeo, acGrilleMat);
-          frontGrille.position.set(0, 0.72, 0.88);
-          obsGroup.add(frontGrille);
-
           const accent = new THREE.Mesh(acAccentGeo, acAccentMat);
-          accent.position.set(0, 1.18, 0.84);
+          accent.position.set(0, 1.24, 0.84);
           obsGroup.add(accent);
 
           const pipe = new THREE.Mesh(acCopperGeo, acCopperMat);
@@ -1630,11 +1837,12 @@ export function buildThemedWorld(
         deck.receiveShadow = true;
         rampGroup.add(deck);
 
-        const railGeo = trackGeo(new THREE.BoxGeometry(0.15, 0.24, slopeLen));
+        const railGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.26, slopeLen));
         const strutGeo = trackGeo(new THREE.BoxGeometry(0.18, rampH, 0.24));
+        const railMat = isAdventure ? darkWoodMat : rampGlowRailMat;
         for (const side of [-1, 1]) {
-          const rail = new THREE.Mesh(railGeo, darkWoodMat);
-          rail.position.set(side * (rampW * 0.5 + 0.05), rampH * 0.5 + 0.08, 0);
+          const rail = new THREE.Mesh(railGeo, railMat);
+          rail.position.set(side * (rampW * 0.5 + 0.05), rampH * 0.5 + 0.09, 0);
           rail.rotation.x = slopeAngle;
           rampGroup.add(rail);
 
@@ -1652,16 +1860,17 @@ export function buildThemedWorld(
     buildObstacleMesh(obs);
   }
 
-  // Instanced Golden Coins
-  const coinGeo = trackGeo(new THREE.CylinderGeometry(0.44, 0.44, 0.14, 14));
+  // Instanced Glossy Embossed Golden Coins
+  const coinGeo = trackGeo(new THREE.CylinderGeometry(0.45, 0.45, 0.13, 18));
   coinGeo.rotateX(Math.PI / 2);
   const coinMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xffd524,
-      emissive: 0xb45309,
-      emissiveIntensity: 0.28,
-      roughness: 0.18,
-      metalness: 0.88,
+      color: 0xffffff,
+      map: textures.coinFace,
+      emissive: 0xd97706,
+      emissiveIntensity: 0.36,
+      roughness: 0.14,
+      metalness: 0.9,
     }),
   );
   const coinInstancedMesh = new THREE.InstancedMesh(coinGeo, coinMat, Math.max(1, track.coins.length));
@@ -2239,6 +2448,52 @@ export function buildThemedWorld(
 
     sceneryGroup.add(horizonGroup);
   } else {
+    const facadeGeoCache = new Map<string, THREE.BoxGeometry>();
+    const getFacadeGeo = (w: number, h: number, d: number): THREE.BoxGeometry => {
+      const qw = Math.max(4, Math.round(w / 2) * 2);
+      const qh = Math.max(8, Math.round(h / 4) * 4);
+      const qd = Math.max(4, Math.round(d / 2) * 2);
+      const key = `${qw}_${qh}_${qd}`;
+      let g = facadeGeoCache.get(key);
+      if (!g) {
+        g = trackGeo(makeFacadeBoxGeometry(qw, qh, qd, 13, 13));
+        facadeGeoCache.set(key, g);
+      }
+      return g;
+    };
+
+    const isNaturalPeakStyle =
+      style === 'volcano' || style === 'glacier' || style === 'desert' || style === 'origami';
+    const isTreeLikeStyle =
+      style === 'candy' || style === 'nature' || style === 'sakura';
+
+    const naturalPeakMatA = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: worldConfig.parapetColor,
+        roughness: style === 'glacier' ? 0.32 : 0.9,
+        metalness: style === 'glacier' ? 0.14 : 0.03,
+        flatShading: true,
+      }),
+    );
+    const naturalPeakMatB = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: worldConfig.parapetCapColor,
+        roughness: style === 'glacier' ? 0.28 : 0.88,
+        metalness: style === 'glacier' ? 0.16 : 0.02,
+        flatShading: true,
+      }),
+    );
+    const trunkMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: style === 'candy' ? 0xfbcfe8 : 0x6b4f35,
+        roughness: 0.88,
+        metalness: 0.02,
+      }),
+    );
+    const tankLegGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.72, 0.16));
+    const tankPlatformGeo = trackGeo(new THREE.CylinderGeometry(1.42, 1.42, 0.16, 10));
+    const naturalConeGeo = trackGeo(new THREE.ConeGeometry(0.55, 1.0, 6));
+
     const sampleStep = track.totalLength > 900 ? 48 : 22;
     for (let i = 0; i < track.segments.length; i++) {
       const seg = track.segments[i];
@@ -2247,55 +2502,80 @@ export function buildThemedWorld(
         const s = ((sIdx + 0.5) / samples) * seg.length;
         const pose = sampleSegment(seg, s, 0);
         for (const side of [-1, 1]) {
-          const dist = seg.width * 0.5 + 14 + rand() * 24;
+          const dist = seg.width * 0.5 + 16 + rand() * 24;
           const bx = pose.x + pose.rightX * side * dist;
           const bz = pose.z + pose.rightZ * side * dist;
           const bw = 9 + rand() * 11;
           const bd = 9 + rand() * 11;
-          if (isNearTrack(bx, bz, Math.max(bw, bd) * 0.6 + 1.5)) continue;
+          const clearance = isNaturalPeakStyle
+            ? Math.max(bw, bd) * 0.72 + 4.5
+            : isTreeLikeStyle
+              ? Math.max(bw, bd) * 0.72 + 3.0
+              : Math.max(bw, bd) * 0.62 + 3.0;
+          if (isNearTrack(bx, bz, clearance)) continue;
 
-          const topY = -6 + rand() * 28;
+          const topY = -4 + rand() * 28;
           const bh = topY + 46;
           const bMat = buildingMaterials[placed % buildingMaterials.length];
 
-          if (style === 'volcano' || style === 'glacier' || style === 'desert' || style === 'origami') {
-            const peak = new THREE.Mesh(spireConeGeo, bMat);
-            peak.scale.set(bw * 1.1, bh * 1.15, bd * 1.1);
-            peak.position.set(bx, topY - bh * 0.45, bz);
+          if (isNaturalPeakStyle) {
+            const pHeight = bh * 1.15;
+            const peak = new THREE.Mesh(
+              naturalConeGeo,
+              placed % 2 === 0 ? naturalPeakMatA : naturalPeakMatB,
+            );
+            peak.scale.set(bw * 1.1, pHeight, bd * 1.1);
+            peak.position.set(bx, -45.5 + pHeight * 0.5, bz);
+            peak.rotation.y = rand() * Math.PI;
             sceneryGroup.add(peak);
-          } else if (style === 'candy' || style === 'nature' || style === 'sakura') {
-            const trunk = new THREE.Mesh(buildingBoxGeo, bMat);
-            trunk.scale.set(bw * 0.55, bh, bd * 0.55);
-            trunk.position.set(bx, topY - bh * 0.5, bz);
+          } else if (isTreeLikeStyle) {
+            const trunk = new THREE.Mesh(buildingBoxGeo, trunkMat);
+            trunk.scale.set(bw * 0.34, bh, bd * 0.34);
+            trunk.position.set(bx, -46 + bh * 0.5, bz);
             sceneryGroup.add(trunk);
 
             const crown = new THREE.Mesh(sphereGeo, placed % 2 === 0 ? parapetCapMat : acAccentMat);
-            crown.scale.set(bw * 0.95, bw * 0.85, bd * 0.95);
-            crown.position.set(bx, topY + bw * 0.25, bz);
+            crown.scale.set(bw * 0.85, bw * 0.74, bd * 0.85);
+            crown.position.set(bx, topY + bw * 0.14, bz);
             sceneryGroup.add(crown);
           } else {
-            const bldg = new THREE.Mesh(buildingBoxGeo, bMat);
-            bldg.scale.set(bw, bh, bd);
-            bldg.position.set(bx, topY - bh * 0.5, bz);
+            const fGeo = getFacadeGeo(bw, bh, bd);
+            const qw = Math.max(4, Math.round(bw / 2) * 2);
+            const qh = Math.max(8, Math.round(bh / 4) * 4);
+            const qd = Math.max(4, Math.round(bd / 2) * 2);
+            const actualTopY = -46 + qh;
+
+            const bldg = new THREE.Mesh(fGeo, bMat);
+            bldg.position.set(bx, -46 + qh * 0.5, bz);
             sceneryGroup.add(bldg);
 
             const cap = new THREE.Mesh(roofTrimGeo, parapetMat);
-            cap.scale.set(bw, 10, bd);
-            cap.position.set(bx, topY + 0.3, bz);
+            cap.scale.set(qw, 10, qd);
+            cap.position.set(bx, actualTopY + 0.3, bz);
             sceneryGroup.add(cap);
 
-            if (placed % 4 === 0 && topY > 2) {
+            if (placed % 4 === 0 && actualTopY > 2) {
               if (style === 'city') {
+                // Grounded water tank on 4 steel stilts + support platform resting flush on roof cap
+                const roofTopY = actualTopY + 0.6;
+                for (const [lx, lz] of [[-0.82, -0.82], [0.82, -0.82], [-0.82, 0.82], [0.82, 0.82]]) {
+                  const leg = new THREE.Mesh(tankLegGeo, steelMat);
+                  leg.position.set(bx + lx, roofTopY + 0.34, bz + lz);
+                  sceneryGroup.add(leg);
+                }
+                const plat = new THREE.Mesh(tankPlatformGeo, steelMat);
+                plat.position.set(bx, roofTopY + 0.72, bz);
+                sceneryGroup.add(plat);
                 const tank = new THREE.Mesh(waterTankGeo, woodBridgeMat);
-                tank.position.set(bx, topY + 2.2, bz);
+                tank.position.set(bx, roofTopY + 0.8 + 1.3, bz);
                 sceneryGroup.add(tank);
                 const roof = new THREE.Mesh(waterConeGeo, parapetCapMat);
-                roof.position.set(bx, topY + 4.0, bz);
+                roof.position.set(bx, roofTopY + 0.8 + 2.6 + 0.55, bz);
                 sceneryGroup.add(roof);
               } else {
                 const spire = new THREE.Mesh(spireConeGeo, parapetCapMat);
                 spire.scale.set(3.2, 8.5, 3.2);
-                spire.position.set(bx, topY + 4.5, bz);
+                spire.position.set(bx, actualTopY + 0.6 + 4.15, bz);
                 sceneryGroup.add(spire);
               }
             }
@@ -2318,18 +2598,88 @@ export function buildThemedWorld(
       { x: 28, z: 38, w: 15, h: 58, d: 14, topY: 11.0, mat: 0 },
       { x: 4, z: 50, w: 16, h: 60, d: 14, topY: 12.5, mat: 2 },
     ];
-    for (const vt of vistaTowers) {
-      if (isNearTrack(vt.x, vt.z, Math.max(vt.w, vt.d) * 0.5 + 1.5)) continue;
-      const mesh = new THREE.Mesh(buildingBoxGeo, buildingMaterials[vt.mat % buildingMaterials.length]);
-      mesh.scale.set(vt.w, vt.h, vt.d);
-      mesh.position.set(vt.x, vt.topY - vt.h * 0.5, vt.z);
-      sceneryGroup.add(mesh);
+    for (let vi = 0; vi < vistaTowers.length; vi++) {
+      const vt = vistaTowers[vi];
+      if (isNearTrack(vt.x, vt.z, Math.max(vt.w, vt.d) * 0.6 + 3.5)) continue;
+      if (isNaturalPeakStyle) {
+        const pH = vt.h * 1.1;
+        const peak = new THREE.Mesh(naturalConeGeo, vi % 2 === 0 ? naturalPeakMatA : naturalPeakMatB);
+        peak.scale.set(vt.w * 1.2, pH, vt.d * 1.2);
+        peak.position.set(vt.x, -45.5 + pH * 0.5, vt.z);
+        peak.rotation.y = vi * 0.7;
+        sceneryGroup.add(peak);
+      } else {
+        const qh = Math.max(12, Math.round(vt.h / 4) * 4);
+        const qw = Math.max(6, Math.round(vt.w / 2) * 2);
+        const qd = Math.max(6, Math.round(vt.d / 2) * 2);
+        const actualTopY = -46 + qh;
+        const mesh = new THREE.Mesh(
+          getFacadeGeo(qw, qh, qd),
+          buildingMaterials[vt.mat % buildingMaterials.length],
+        );
+        mesh.position.set(vt.x, -46 + qh * 0.5, vt.z);
+        sceneryGroup.add(mesh);
 
-      const cap = new THREE.Mesh(roofTrimGeo, parapetMat);
-      cap.scale.set(vt.w, 10, vt.d);
-      cap.position.set(vt.x, vt.topY + 0.3, vt.z);
-      sceneryGroup.add(cap);
+        const cap = new THREE.Mesh(roofTrimGeo, parapetMat);
+        cap.scale.set(qw, 10, qd);
+        cap.position.set(vt.x, actualTopY + 0.3, vt.z);
+        sceneryGroup.add(cap);
+      }
     }
+
+    // Grounded, track-aware distant city skyline silhouette ring (1 single InstancedMesh draw call!)
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const seg of track.segments) {
+      const steps = Math.max(2, Math.ceil(seg.length / 24));
+      for (let k = 0; k <= steps; k++) {
+        const p = sampleSegment(seg, (k / steps) * seg.length, 0);
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.z < minZ) minZ = p.z;
+        if (p.z > maxZ) maxZ = p.z;
+      }
+    }
+    const cx = Number.isFinite(minX) ? (minX + maxX) * 0.5 : 0;
+    const cz = Number.isFinite(minZ) ? (minZ + maxZ) * 0.5 : -80;
+    const trackRadius = Number.isFinite(minX)
+      ? Math.max(90, Math.hypot(maxX - minX, maxZ - minZ) * 0.5)
+      : 120;
+
+    const SKYLINE_COUNT = 38;
+    const skylineColor = new THREE.Color(worldConfig.fogColor).lerp(new THREE.Color(worldConfig.skyTop), 0.26);
+    const skylineMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: skylineColor,
+        fog: true,
+      }),
+    );
+    const skylineMesh = new THREE.InstancedMesh(buildingBoxGeo, skylineMat, SKYLINE_COUNT);
+    const placedMatrices: THREE.Matrix4[] = [];
+    const ringBase = Math.max(175, trackRadius + 85);
+    for (let i = 0; i < SKYLINE_COUNT; i++) {
+      const ang = (i / SKYLINE_COUNT) * Math.PI * 2;
+      const dist = ringBase + ((i * 29) % 45);
+      const sx = cx + Math.cos(ang) * dist;
+      const sz = cz + Math.sin(ang) * dist;
+      const sw = 20 + ((i * 13) % 18);
+      const sd = 20 + ((i * 19) % 16);
+      if (isNearTrack(sx, sz, Math.max(sw, sd) * 0.9 + 24)) continue;
+      const sh = 68 + ((i * 37) % 68);
+      _dummy.position.set(sx, -46 + sh * 0.5, sz);
+      _dummy.rotation.set(0, ang, 0);
+      _dummy.scale.set(sw, sh, sd);
+      _dummy.updateMatrix();
+      placedMatrices.push(_dummy.matrix.clone());
+    }
+    skylineMesh.count = placedMatrices.length;
+    for (let i = 0; i < placedMatrices.length; i++) {
+      skylineMesh.setMatrixAt(i, placedMatrices[i]);
+    }
+    skylineMesh.instanceMatrix.needsUpdate = true;
+    sceneryGroup.add(skylineMesh);
   }
 
   return {
@@ -2363,16 +2713,17 @@ export function buildThemedWorld(
         buntingFlags[i].rotation.z = Math.sin(elapsed * 5.2 + i * 0.7) * 0.16;
       }
 
-      // Update coins
+      // Update coins (glossy spin + subtle bob + shimmer pulse)
+      coinMat.emissiveIntensity = 0.34 + Math.sin(elapsed * 5.2) * 0.14;
       for (let i = 0; i < track.coins.length; i++) {
         const c = track.coins[i];
         if (collectedCoins.has(c.id)) {
           _dummy.position.set(c.worldPos.x, -500, c.worldPos.z);
           _dummy.scale.setScalar(0.0001);
         } else {
-          const bob = Math.sin(elapsed * 4.2 + i * 0.45) * 0.14;
+          const bob = Math.sin(elapsed * 4.4 + i * 0.45) * 0.16;
           _dummy.position.set(c.worldPos.x, c.worldPos.y + bob, c.worldPos.z);
-          _dummy.rotation.set(0, elapsed * 3.1 + i * 0.35, 0);
+          _dummy.rotation.set(0, elapsed * 3.4 + i * 0.35, 0);
           _dummy.scale.setScalar(1);
         }
         _dummy.updateMatrix();

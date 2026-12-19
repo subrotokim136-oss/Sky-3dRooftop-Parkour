@@ -15,6 +15,10 @@ export interface ProceduralTextureSet {
   mysteryCube: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
   sunbeam: THREE.CanvasTexture;
+  acUnitMetal: THREE.CanvasTexture;
+  crateWood: THREE.CanvasTexture;
+  barrierStripe: THREE.CanvasTexture;
+  coinFace: THREE.CanvasTexture;
   buildingFacades: THREE.CanvasTexture[];
   dispose: () => void;
 }
@@ -101,18 +105,45 @@ function createDeckTexture(world: WorldConfig, anisotropy: number): THREE.Canvas
       ctx.stroke();
     }
   } else {
+    // Crisp architectural concrete rooftop tiles with subtle per-tile tint & beveled seams
+    const tileRows = 4;
+    const tileCols = 4;
+    const tileW = 256 / tileCols;
+    const tileH = 256 / tileRows;
+    for (let r = 0; r < tileRows; r++) {
+      for (let c = 0; c < tileCols; c++) {
+        const tx = c * tileW;
+        const ty = r * tileH;
+        const hash = (r * 17 + c * 31) % 7;
+        ctx.fillStyle =
+          hash % 2 === 0 ? 'rgba(255,255,255,0.065)' : 'rgba(15,23,42,0.055)';
+        ctx.fillRect(tx + 2, ty + 2, tileW - 4, tileH - 4);
+        // Subtle sunlit top/left bevel highlight
+        ctx.fillStyle = 'rgba(255,255,255,0.14)';
+        ctx.fillRect(tx + 2, ty + 2, tileW - 4, 2);
+        ctx.fillRect(tx + 2, ty + 2, 2, tileH - 4);
+        // Subtle bottom shadow seam
+        ctx.fillStyle = 'rgba(15,23,42,0.16)';
+        ctx.fillRect(tx + 2, ty + tileH - 4, tileW - 4, 2);
+      }
+    }
     ctx.strokeStyle = world.deckSeam;
     ctx.lineWidth = 3;
-    for (let y = 0; y < 256; y += 64) {
+    for (let g = 0; g < 256; g += 64) {
       ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(256, y);
+      ctx.moveTo(0, g);
+      ctx.lineTo(256, g);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(g, 0);
+      ctx.lineTo(g, 256);
       ctx.stroke();
     }
-    for (let i = 0; i < 320; i++) {
-      const x = (i * 89) % 256;
-      const y = (i * 151) % 256;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.12)';
+    // Fine mineral concrete aggregate speckle
+    for (let i = 0; i < 480; i++) {
+      const x = (i * 89 + 13) % 256;
+      const y = (i * 151 + 7) % 256;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.14)';
       ctx.fillRect(x, y, 2, 2);
     }
   }
@@ -352,16 +383,24 @@ function createSpeedRampTexture(world: WorldConfig, anisotropy: number): THREE.C
   ctx.fillStyle = world.bridgeBase;
   ctx.fillRect(0, 0, 128, 256);
   for (let y = 0; y < 256; y += 16) {
-    ctx.fillStyle = y % 32 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+    ctx.fillStyle = y % 32 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)';
     ctx.fillRect(0, y, 128, 15);
   }
-  ctx.fillStyle = '#0c243c';
+  // Glowing neon side strips for clear high-speed visual pop
+  ctx.fillStyle = '#06b6d4';
+  ctx.fillRect(0, 0, 14, 256);
+  ctx.fillRect(114, 0, 14, 256);
+  ctx.fillStyle = '#e0f2fe';
+  ctx.fillRect(4, 0, 4, 256);
+  ctx.fillRect(120, 0, 4, 256);
+
+  ctx.fillStyle = '#0a2540';
   ctx.fillRect(18, 0, 92, 256);
 
   for (let i = 0; i < 4; i++) {
     const cy = 37 + i * 62;
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 13;
+    ctx.strokeStyle = 'rgba(56,189,248,0.45)';
+    ctx.lineWidth = 22;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -370,7 +409,15 @@ function createSpeedRampTexture(world: WorldConfig, anisotropy: number): THREE.C
     ctx.lineTo(96, cy + 22);
     ctx.stroke();
 
-    ctx.strokeStyle = '#e0f2fe';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.moveTo(32, cy + 22);
+    ctx.lineTo(64, cy - 11);
+    ctx.lineTo(96, cy + 22);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.moveTo(32, cy + 22);
@@ -519,31 +566,289 @@ function createBuildingFacadeTexture(
   windowColor: string,
   anisotropy: number,
 ): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(128, 256);
+  const [canvas, ctx] = makeCanvas(256, 256);
   ctx.fillStyle = wallColor;
-  ctx.fillRect(0, 0, 128, 256);
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Architectural floor spandrel bands + subtle vertical piers
   ctx.fillStyle = trimColor;
   for (let y = 0; y < 256; y += 32) {
-    ctx.fillRect(0, y, 128, 4);
+    ctx.fillRect(0, y, 256, 6);
   }
+  ctx.fillStyle = 'rgba(15,23,42,0.12)';
+  for (let x = 0; x < 256; x += 64) {
+    ctx.fillRect(x, 0, 3, 256);
+  }
+
+  // Sunlit reflective glass window curtain grid with varied sky/office panes
   for (let row = 0; row < 8; row++) {
-    for (let col = 0; col < 4; col++) {
-      const wx = 9 + col * 29;
+    for (let col = 0; col < 6; col++) {
+      const wx = 8 + col * 41;
       const wy = 9 + row * 32;
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(wx - 1, wy - 1, 21, 20);
-      ctx.fillStyle = windowColor;
-      ctx.fillRect(wx, wy, 19, 18);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+      const ww = 33;
+      const wh = 19;
+      const h = (row * 19 + col * 37) % 11;
+
+      // Recessed dark window frame
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
+
+      // Glass tint gradient
+      const paneGrad = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+      if (h === 0 || h === 5) {
+        // Warm sunlit interior reflection
+        paneGrad.addColorStop(0, '#fef3c7');
+        paneGrad.addColorStop(1, '#fbbf24');
+      } else if (h % 3 === 0) {
+        // Deep crisp sky-blue tinted glass
+        paneGrad.addColorStop(0, '#38bdf8');
+        paneGrad.addColorStop(1, '#0c4a6e');
+      } else {
+        paneGrad.addColorStop(0, windowColor);
+        paneGrad.addColorStop(1, '#1e3a5f');
+      }
+      ctx.fillStyle = paneGrad;
+      ctx.fillRect(wx, wy, ww, wh);
+
+      // Crisp diagonal glass sky glint
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
       ctx.beginPath();
       ctx.moveTo(wx, wy);
-      ctx.lineTo(wx + 10, wy);
-      ctx.lineTo(wx, wy + 11);
+      ctx.lineTo(wx + 15, wy);
+      ctx.lineTo(wx, wy + 15);
       ctx.closePath();
       ctx.fill();
+
+      // Center vertical mullion
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.32)';
+      ctx.fillRect(wx + ww * 0.5 - 1, wy, 2, wh);
     }
   }
   return finishColorTex(canvas, anisotropy, true);
+}
+
+function createAcUnitMetalTexture(anisotropy: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  // Brushed industrial aluminum base
+  const metalGrad = ctx.createLinearGradient(0, 0, 0, 256);
+  metalGrad.addColorStop(0, '#e2e8f0');
+  metalGrad.addColorStop(0.5, '#cbd5e1');
+  metalGrad.addColorStop(1, '#94a3b8');
+  ctx.fillStyle = metalGrad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle horizontal brushed metal streaks
+  for (let y = 0; y < 256; y += 3) {
+    ctx.fillStyle = y % 6 === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(15,23,42,0.06)';
+    ctx.fillRect(0, y, 256, 1);
+  }
+
+  // Outer panel seam & rivets
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, 240, 240);
+  ctx.fillStyle = '#334155';
+  for (const [rx, ry] of [
+    [20, 20],
+    [128, 20],
+    [236, 20],
+    [20, 236],
+    [128, 236],
+    [236, 236],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(rx, ry, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Recessed circular industrial fan housing (left side)
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.arc(92, 134, 62, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 6;
+  ctx.stroke();
+
+  // Fan blades
+  ctx.fillStyle = '#475569';
+  for (let b = 0; b < 5; b++) {
+    ctx.save();
+    ctx.translate(92, 134);
+    ctx.rotate((b * Math.PI * 2) / 5);
+    ctx.beginPath();
+    ctx.ellipse(26, 0, 24, 10, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  // Protective grille rings + crossbars
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 3;
+  for (const rad of [22, 42, 58]) {
+    ctx.beginPath();
+    ctx.arc(92, 134, rad, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#334155';
+  ctx.beginPath();
+  ctx.arc(92, 134, 12, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Side horizontal louver vents (right side)
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(174, 72, 58, 122);
+  for (let ly = 80; ly < 188; ly += 12) {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(178, ly, 50, 5);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(178, ly + 5, 50, 3);
+  }
+
+  // Crisp top yellow/black hazard decal strip
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(28, 30, 200, 18);
+  ctx.fillStyle = '#0f172a';
+  for (let sx = 20; sx < 240; sx += 24) {
+    ctx.beginPath();
+    ctx.moveTo(sx, 30);
+    ctx.lineTo(sx + 12, 30);
+    ctx.lineTo(sx + 2, 48);
+    ctx.lineTo(sx - 10, 48);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Re-clip frame cleanly
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, 240, 240);
+
+  return finishColorTex(canvas, anisotropy, false);
+}
+
+function createCrateWoodTexture(anisotropy: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 256);
+  ctx.fillStyle = '#b45309';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Horizontal wooden slats with warm grain variation
+  const slatH = 42;
+  for (let r = 0; r < 6; r++) {
+    const y = r * slatH;
+    ctx.fillStyle = r % 2 === 0 ? '#d97706' : '#c2690a';
+    ctx.fillRect(0, y + 2, 256, slatH - 4);
+    ctx.fillStyle = 'rgba(120,53,15,0.28)';
+    for (let g = 0; g < 3; g++) {
+      ctx.fillRect(0, y + 10 + g * 10, 256, 2);
+    }
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(0, y, 256, 3);
+  }
+
+  // Diagonal shipping cross-brace
+  ctx.strokeStyle = '#92400e';
+  ctx.lineWidth = 28;
+  ctx.beginPath();
+  ctx.moveTo(16, 16);
+  ctx.lineTo(240, 240);
+  ctx.stroke();
+  ctx.strokeStyle = '#b45309';
+  ctx.lineWidth = 18;
+  ctx.beginPath();
+  ctx.moveTo(16, 16);
+  ctx.lineTo(240, 240);
+  ctx.stroke();
+
+  // Outer frame border & corner iron nails
+  ctx.strokeStyle = '#78350f';
+  ctx.lineWidth = 26;
+  ctx.strokeRect(13, 13, 230, 230);
+  ctx.strokeStyle = '#b45309';
+  ctx.lineWidth = 16;
+  ctx.strokeRect(13, 13, 230, 230);
+
+  ctx.fillStyle = '#334155';
+  for (const [nx, ny] of [
+    [16, 16],
+    [240, 16],
+    [16, 240],
+    [240, 240],
+    [128, 16],
+    [128, 240],
+    [16, 128],
+    [240, 128],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(nx, ny, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  return finishColorTex(canvas, anisotropy, false);
+}
+
+function createBarrierStripeTexture(anisotropy: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(256, 128);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.fillStyle = '#0f172a';
+  const stripeW = 32;
+  for (let x = -128; x < 384; x += stripeW * 2) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + stripeW, 0);
+    ctx.lineTo(x + stripeW + 76, 128);
+    ctx.lineTo(x + 76, 128);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Crisp reflective top & bottom lip highlights
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.fillRect(0, 0, 256, 10);
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.fillRect(0, 118, 256, 10);
+  return finishColorTex(canvas, anisotropy, true);
+}
+
+function createCoinFaceTexture(anisotropy: number): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(128, 128);
+  const grad = ctx.createRadialGradient(48, 42, 8, 64, 64, 64);
+  grad.addColorStop(0, '#fef9c3');
+  grad.addColorStop(0.32, '#facc15');
+  grad.addColorStop(0.75, '#f59e0b');
+  grad.addColorStop(1, '#b45309');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+
+  // Embossed inner coin ring
+  ctx.strokeStyle = '#92400e';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(64, 64, 52, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#fef08a';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(64, 64, 46, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Embossed central star emblem
+  ctx.fillStyle = '#fef9c3';
+  ctx.strokeStyle = '#b45309';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? 30 : 14;
+    const ang = -Math.PI / 2 + (i * Math.PI) / 5;
+    const px = 64 + Math.cos(ang) * r;
+    const py = 64 + Math.sin(ang) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  return finishColorTex(canvas, anisotropy, false);
 }
 
 function createAdventureRockTexture(
@@ -642,6 +947,10 @@ export function createProceduralTextures(
   const mysteryCube = createMysteryCubeTexture(aniso);
   const contactShadow = createContactShadowTexture();
   const sunbeam = createSunbeamTexture();
+  const acUnitMetal = createAcUnitMetalTexture(aniso);
+  const crateWood = createCrateWoodTexture(aniso);
+  const barrierStripe = createBarrierStripeTexture(aniso);
+  const coinFace = createCoinFaceTexture(aniso);
 
   const buildingFacades = world.facadePalettes.map(([wall, trim, win]) =>
     isAdventureBiome
@@ -662,6 +971,10 @@ export function createProceduralTextures(
     mysteryCube,
     contactShadow,
     sunbeam,
+    acUnitMetal,
+    crateWood,
+    barrierStripe,
+    coinFace,
     ...buildingFacades,
   ];
 
@@ -678,6 +991,10 @@ export function createProceduralTextures(
     mysteryCube,
     contactShadow,
     sunbeam,
+    acUnitMetal,
+    crateWood,
+    barrierStripe,
+    coinFace,
     buildingFacades,
     dispose: () => {
       all.forEach((t) => t.dispose());

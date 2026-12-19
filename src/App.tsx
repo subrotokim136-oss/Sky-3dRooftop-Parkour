@@ -4,6 +4,7 @@ import { CapturedModal } from './components/CapturedModal';
 import { ChampionshipModal } from './components/ChampionshipModal';
 import { DailyRewardModal } from './components/DailyRewardModal';
 import { GameHud } from './components/GameHud';
+import { HowToPlayModal } from './components/HowToPlayModal';
 import {
   LOADING_SCREEN_ARTWORK_URL,
   LoadingScreen,
@@ -64,6 +65,7 @@ const STORAGE_BEST_ENDLESS = 'sunlit_dash_best_endless';
 const STORAGE_BEST_ENDLESS_SCORE = 'sunlit_dash_best_endless_score';
 const STORAGE_DAILY_SPIN_DATE = 'sunlit_dash_daily_spin_date';
 const STORAGE_DAILY_SPIN_REWARD = 'sunlit_dash_daily_spin_reward';
+const STORAGE_ONSCREEN_BUTTONS = 'sunlit_dash_onscreen_buttons';
 
 type ActiveModal =
   | 'none'
@@ -170,12 +172,39 @@ export default function App() {
     relicHeldBy: 'player',
     chaserName: 'Man in Bucket Hat',
     snatchItem: 'Smartphone',
+    hitFlashSeq: 0,
   });
 
   const [activeModal, setActiveModal] = useState<ActiveModal>('none');
   const [activeLobbyCard, setActiveLobbyCard] = useState<number>(0);
   const [cameraMode, setCameraMode] = useState<CameraMode>('close');
   const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>('high');
+  const [showOnScreenButtons, setShowOnScreenButtons] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(STORAGE_ONSCREEN_BUTTONS) !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [pendingStart, setPendingStart] = useState<{
+    mode: 'world_tour' | 'championship' | 'endless' | 'career_100';
+    stageLabel: string;
+    cityId?: number;
+    round?: number;
+    worldId?: number;
+    careerStage?: number;
+  } | null>(null);
+  const handleToggleOnScreenButtons = useCallback(() => {
+    setShowOnScreenButtons((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(STORAGE_ONSCREEN_BUTTONS, String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
   const [audioSettings, setAudioSettings] = useState<AudioSettings>({
     muted: false,
     sfxVolume: 0.75,
@@ -551,13 +580,65 @@ export default function App() {
   }, []);
 
   const handlePlayWorldTourCity = useCallback((cityId: number) => {
+    const city = getWorldTourCity(cityId);
     setActiveModal('none');
-    engineRef.current?.startMode('world_tour', { cityId });
+    setPendingStart({
+      mode: 'world_tour',
+      cityId,
+      stageLabel: `World Tour • ${city.flag} ${city.name}`,
+    });
   }, []);
 
   const handleStartChampionshipRound = useCallback(
     (round: number, worldId: number) => {
       setActiveModal('none');
+      setPendingStart({
+        mode: 'championship',
+        round,
+        worldId,
+        stageLabel: `Race Championship • Round ${Math.max(1, round)}/3`,
+      });
+    },
+    [],
+  );
+
+  const handleResetChampionshipTournament = useCallback(() => {
+    const empty = createEmptyChampionshipTournament();
+    setChampionshipTournament(empty);
+    setChampionshipRound(1);
+    writeStored(STORAGE_CHAMPIONSHIP_TOURNAMENT, JSON.stringify(empty));
+    writeStored(STORAGE_CHAMPIONSHIP_ROUND, '1');
+    engineRef.current?.setChampionshipTournament(empty);
+  }, []);
+
+  const handleStartEndless = useCallback(() => {
+    setActiveModal('none');
+    setPendingStart({
+      mode: 'endless',
+      cityId: unlockedWorldTourCity,
+      stageLabel: 'Endless Mode',
+    });
+  }, [unlockedWorldTourCity]);
+
+  const handlePlayCareerStage = useCallback((worldId: number, stageNum: number) => {
+    setActiveModal('none');
+    setPendingStart({
+      mode: 'career_100',
+      worldId,
+      careerStage: stageNum,
+      stageLabel: `Parkour Challenge • World ${worldId} • Stage ${stageNum}`,
+    });
+  }, []);
+
+  const handleConfirmHowToPlayStart = useCallback(() => {
+    if (!pendingStart) return;
+    const start = pendingStart;
+    setPendingStart(null);
+    if (start.mode === 'world_tour') {
+      engineRef.current?.startMode('world_tour', { cityId: start.cityId ?? 1 });
+    } else if (start.mode === 'championship') {
+      const round = start.round ?? 1;
+      const worldId = start.worldId ?? 1;
       if (round <= 1) {
         const empty = createEmptyChampionshipTournament();
         setChampionshipTournament(empty);
@@ -576,28 +657,15 @@ export default function App() {
           championshipTournament,
         });
       }
-    },
-    [championshipTournament],
-  );
-
-  const handleResetChampionshipTournament = useCallback(() => {
-    const empty = createEmptyChampionshipTournament();
-    setChampionshipTournament(empty);
-    setChampionshipRound(1);
-    writeStored(STORAGE_CHAMPIONSHIP_TOURNAMENT, JSON.stringify(empty));
-    writeStored(STORAGE_CHAMPIONSHIP_ROUND, '1');
-    engineRef.current?.setChampionshipTournament(empty);
-  }, []);
-
-  const handleStartEndless = useCallback(() => {
-    setActiveModal('none');
-    engineRef.current?.startMode('endless', { cityId: unlockedWorldTourCity });
-  }, [unlockedWorldTourCity]);
-
-  const handlePlayCareerStage = useCallback((worldId: number, stageNum: number) => {
-    setActiveModal('none');
-    engineRef.current?.startMode('career_100', { worldId, careerStage: stageNum });
-  }, []);
+    } else if (start.mode === 'endless') {
+      engineRef.current?.startMode('endless', { cityId: start.cityId ?? unlockedWorldTourCity });
+    } else if (start.mode === 'career_100') {
+      engineRef.current?.startMode('career_100', {
+        worldId: start.worldId ?? 1,
+        careerStage: start.careerStage ?? 1,
+      });
+    }
+  }, [pendingStart, championshipTournament, unlockedWorldTourCity]);
 
   const handleUnlockCareerWorld = useCallback(
     (worldId: number) => {
@@ -887,6 +955,7 @@ export default function App() {
           progressFillRef={progressFillRef}
           cameraMode={cameraMode}
           muted={audioSettings.muted}
+          showOnScreenButtons={showOnScreenButtons}
           onToggleCamera={handleToggleCamera}
           onToggleAudio={handleToggleAudio}
           onPause={handlePause}
@@ -905,8 +974,10 @@ export default function App() {
           stageLabel={pauseStageLabel}
           audioSettings={audioSettings}
           graphicsQuality={graphicsQuality}
+          showOnScreenButtons={showOnScreenButtons}
           onChangeAudio={handleChangeAudio}
           onChangeQuality={handleChangeQuality}
+          onToggleOnScreenButtons={handleToggleOnScreenButtons}
           onOpenStageSelect={handleOpenModeStages}
           onFinishEndless={() => engineRef.current?.finishEndlessRun()}
           onResume={handleResume}
@@ -982,8 +1053,10 @@ export default function App() {
         <LobbySettingsModal
           audioSettings={audioSettings}
           graphicsQuality={graphicsQuality}
+          showOnScreenButtons={showOnScreenButtons}
           onChangeAudio={handleChangeAudio}
           onChangeQuality={handleChangeQuality}
+          onToggleOnScreenButtons={handleToggleOnScreenButtons}
           onClose={() => setActiveModal('none')}
         />
       )}
@@ -995,6 +1068,15 @@ export default function App() {
           lastRewardCoins={dailySpinReward}
           onClaimCoins={handleClaimDailyReward}
           onClose={() => setActiveModal('none')}
+        />
+      )}
+
+      {pendingStart && (
+        <HowToPlayModal
+          mode={pendingStart.mode}
+          stageLabel={pendingStart.stageLabel}
+          onNext={handleConfirmHowToPlayStart}
+          onBack={() => setPendingStart(null)}
         />
       )}
 
