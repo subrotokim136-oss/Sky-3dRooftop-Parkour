@@ -19,7 +19,6 @@ import {
   overallStandingsToPodiumStandings,
   recordChampionshipRoundResult,
 } from './championshipScoring';
-import { createPlaygamaBridgeClient } from './playgamaBridge';
 import { classifySwipeAction } from './swipeInput';
 import { SOLO_CHASE_WORLDS, getSoloChaseWorld } from './soloChaseWorlds';
 import {
@@ -1651,88 +1650,6 @@ test('Race Championship Victory Podium places 3 winners in 2-1-3 order, hides 4t
   rig2.dispose();
   rig3.dispose();
   dummyTex.dispose();
-});
-
-test('Playgama Bridge SDK initializes cleanly, emits game_ready once, shows race-end interstitial ads, and handles missing/error states', async () => {
-  // 1. Missing global bridge fails gracefully without throwing
-  const missingClient = createPlaygamaBridgeClient(() => undefined);
-  assert.equal(await missingClient.initialize(), false);
-  assert.equal(await missingClient.notifyGameReady(), false);
-  assert.equal(await missingClient.showRaceEndAd(), false);
-
-  // 2. Working bridge initializes idempotently, sends 'game_ready' once, and triggers interstitial ad
-  let initCalls = 0;
-  const sentMessages: string[] = [];
-  let adCalls = 0;
-  const workingClient = createPlaygamaBridgeClient(() => ({
-    initialize: async () => {
-      initCalls++;
-    },
-    platform: {
-      sendMessage: (msg: string) => {
-        sentMessages.push(msg);
-      },
-    },
-    advertisement: {
-      showInterstitial: async () => {
-        adCalls++;
-      },
-    },
-  }));
-
-  assert.equal(await workingClient.initialize(), true);
-  assert.deepEqual(
-    sentMessages,
-    ['game_ready'],
-    'game_ready message emitted immediately in initialize().then()',
-  );
-  assert.equal(await workingClient.initialize(), true);
-  assert.equal(initCalls, 1, 'initialize() runs once idempotently');
-
-  assert.equal(await workingClient.notifyGameReady(), true);
-  assert.deepEqual(sentMessages, ['game_ready'], 'game_ready is never sent twice');
-  assert.equal(workingClient.getStatus().gameReadySent, true);
-
-  assert.equal(await workingClient.showRaceEndAd(), true);
-  assert.equal(adCalls, 1, 'showRaceEndAd triggers interstitial advertisement');
-
-  // 3. Rejected init & skipped/errored interstitial ads reject safely without crashing
-  const failingClient = createPlaygamaBridgeClient(() => ({
-    initialize: async () => {
-      throw new Error('offline');
-    },
-    platform: {
-      sendMessage: () => {
-        sentMessages.push('should_not_send');
-      },
-    },
-    advertisement: {
-      showInterstitial: async () => {
-        throw new Error('ad skipped');
-      },
-    },
-  }));
-
-  assert.equal(await failingClient.initialize(), false);
-  assert.equal(await failingClient.notifyGameReady(), false);
-  assert.equal(await failingClient.showRaceEndAd(), false);
-  assert.deepEqual(sentMessages, ['game_ready']);
-
-  // 4. Synchronous throw and hanging initialize() never block or throw
-  const syncThrowClient = createPlaygamaBridgeClient(() => ({
-    initialize: () => {
-      throw new Error('sync bridge failure');
-    },
-  }));
-  assert.equal(await syncThrowClient.initialize(), false);
-
-  const hangingClient = createPlaygamaBridgeClient(
-    () => ({
-      initialize: () => new Promise(() => {}),
-    }),
-    { initTimeoutMs: 25 },
-  );
-  assert.equal(await hangingClient.initialize(), false);
 });
 
 test('Race Championship awards 25/20/15/10 points per round across R1-R3 and crowns highest cumulative total as champion', () => {

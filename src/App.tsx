@@ -31,11 +31,6 @@ import {
   recordChampionshipRoundResult,
 } from './game/championshipScoring';
 import { ParkourGameEngine } from './game/gameEngine';
-import {
-  initializePlaygamaBridge,
-  notifyPlaygamaGameReady,
-  showRaceEndAd,
-} from './game/playgamaBridge';
 import { getSkinById } from './game/skinsData';
 import {
   runStartupLoadPipeline,
@@ -118,7 +113,6 @@ export default function App() {
   const progressFillRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<ParkourGameEngine | null>(null);
   const rewardedCurrentVictoryRef = useRef(false);
-  const raceEndAdTriggeredRef = useRef(false);
 
   const initialWorld = getWorldConfig(1);
   const initialCity = getWorldTourCity(1);
@@ -322,14 +316,6 @@ export default function App() {
   onHudRef.current = (snap: HudSnapshot) => {
     setHud(snap);
 
-    const isRunEnded = snap.phase === 'victory' || snap.phase === 'captured';
-    if (!isRunEnded) {
-      raceEndAdTriggeredRef.current = false;
-    } else if (!raceEndAdTriggeredRef.current) {
-      raceEndAdTriggeredRef.current = true;
-      void showRaceEndAd();
-    }
-
     const isEndlessGameOver = snap.mode === 'endless' && snap.phase === 'captured';
     if (snap.phase !== 'victory' && !isEndlessGameOver) {
       rewardedCurrentVictoryRef.current = false;
@@ -510,8 +496,6 @@ export default function App() {
       };
     }
 
-    void initializePlaygamaBridge();
-
     void runStartupLoadPipeline(
       steps,
       (snap) => {
@@ -523,7 +507,6 @@ export default function App() {
     ).then((ok) => {
       if (signal.cancelled || !ok) return;
       bootCompletedRef.current = true;
-      void notifyPlaygamaGameReady();
       // Hold briefly at 100% so players see completion before smoothly revealing the main menu
       holdTimer = window.setTimeout(() => {
         if (signal.cancelled) return;
