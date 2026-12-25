@@ -146,7 +146,7 @@ export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({
                 Coins, Ramps &amp; Power-Ups
               </div>
               <div className="text-[11px] sm:text-xs font-semibold text-[#475569]">
-                Hit glowing ramps for speed; tap <span className="font-bold text-[#0f172a]">USE ITEM</span> (or <span className="font-bold text-[#0f172a]">E / F</span>) for boosts
+                Hit glowing ramps for speed; tap <span className="font-bold text-[#0f172a]">USE ITEM</span> (or press <span className="font-bold text-[#0f172a]">F / Q / X</span>) for boosts
               </div>
             </div>
           </div>

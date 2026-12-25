@@ -279,8 +279,21 @@ export function buildThemedWorld(
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
   worldGroup.add(skyDome);
 
-  // Stylized Clouds / Sky Elements
+  // Stylized World-Unique Sky Elements (8 distinct sky locations across worlds!)
   const cloudsGroup = new THREE.Group();
+  const skyVariantIndex = (() => {
+    const s = worldConfig.sceneryStyle;
+    if (s === 'cosmic' || s === 'space' || s === 'arcade') return 6; // orbital_planet
+    if (s === 'glacier' || s === 'spooky') return 3; // aurora_night
+    if (s === 'sakura' || s === 'temple') return 4; // lantern_festival
+    if (s === 'nature' || s === 'ocean') return 5; // soaring_flock
+    if (s === 'candy' || s === 'toy') return 0; // golden_balloons
+    if (s === 'desert' || s === 'volcano') return 7; // sunset_mesa
+    if (s === 'castle' || s === 'origami') return 1; // floating_islands
+    // For city / cyber / solo worlds, rotate deterministically so consecutive worlds NEVER repeat!
+    return ((worldConfig.id - 1) * 3 + 2) % 8;
+  })();
+
   const cloudMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: worldConfig.cloudColor,
@@ -290,17 +303,126 @@ export function buildThemedWorld(
     }),
   );
   const puffGeo = trackGeo(new THREE.SphereGeometry(1, 10, 8));
+  const skyLanterns: THREE.Mesh[] = [];
+  const skyBirds: THREE.Group[] = [];
+  let auroraMesh: THREE.Mesh | null = null;
+  let planetGroup: THREE.Group | null = null;
 
-  for (let c = 0; c < 14; c++) {
+  // Celestial Hero Body (positioned clearly ahead on the -Z horizon!)
+  const accentCol = new THREE.Color(worldConfig.accentHex);
+  if (skyVariantIndex === 6) {
+    // Giant Ringed Planet hovering in front of the player
+    planetGroup = new THREE.Group();
+    planetGroup.position.set(-55, 86, -245);
+    const planetMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: accentCol.clone().lerp(new THREE.Color(0x93c5fd), 0.35),
+        fog: false,
+      }),
+    );
+    const planetBody = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(28, 18, 14)), planetMat);
+    planetGroup.add(planetBody);
+    const ringMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0xfef08a).lerp(accentCol, 0.35),
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.72,
+        fog: false,
+      }),
+    );
+    const ring = new THREE.Mesh(trackGeo(new THREE.RingGeometry(36, 54, 32)), ringMat);
+    ring.rotation.x = Math.PI * 0.42;
+    ring.rotation.y = 0.25;
+    planetGroup.add(ring);
+    worldGroup.add(planetGroup);
+  } else if (skyVariantIndex === 3) {
+    // Luminous Moon + Shimmering Aurora Curtain
+    const moonMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xfefce8, fog: false }));
+    const moon = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(16, 16, 12)), moonMat);
+    moon.position.set(62, 92, -255);
+    worldGroup.add(moon);
+
+    const auroraMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0x2dd4bf).lerp(accentCol, 0.3),
+        transparent: true,
+        opacity: 0.34,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        fog: false,
+      }),
+    );
+    auroraMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(240, 34, 16, 1)), auroraMat);
+    auroraMesh.position.set(0, 74, -220);
+    worldGroup.add(auroraMesh);
+  } else if (skyVariantIndex === 7) {
+    // Twin Dusk Suns
+    const sunA = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(22, 16, 12)),
+      trackMat(new THREE.MeshBasicMaterial({ color: 0xfef08a, fog: false })),
+    );
+    sunA.position.set(-48, 72, -260);
+    worldGroup.add(sunA);
+    const sunB = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(11, 14, 10)),
+      trackMat(new THREE.MeshBasicMaterial({ color: 0xfb923c, fog: false })),
+    );
+    sunB.position.set(-10, 88, -268);
+    worldGroup.add(sunB);
+  } else {
+    // Glowing Warm Horizon Sun Disc
+    const sunMesh = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(18, 16, 12)),
+      trackMat(
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color(worldConfig.sunColor).lerp(new THREE.Color(0xfffbeb), 0.55),
+          fog: false,
+        }),
+      ),
+    );
+    sunMesh.position.set(skyVariantIndex % 2 === 0 ? 58 : -58, 86, -265);
+    worldGroup.add(sunMesh);
+  }
+
+  // Starfield specks for night / aurora / cosmic / lantern worlds
+  if (skyVariantIndex === 3 || skyVariantIndex === 4 || skyVariantIndex === 6) {
+    const starPositions = new Float32Array(90 * 3);
+    for (let si = 0; si < 90; si++) {
+      const ang = (si * 2.39996) % (Math.PI * 2);
+      const r = 185 + (si % 5) * 18;
+      starPositions[si * 3] = Math.cos(ang) * r;
+      starPositions[si * 3 + 1] = 42 + ((si * 17) % 85);
+      starPositions[si * 3 + 2] = -40 + Math.sin(ang) * r;
+    }
+    const starGeo = trackGeo(new THREE.BufferGeometry());
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    const starPts = new THREE.Points(
+      starGeo,
+      trackMat(
+        new THREE.PointsMaterial({
+          color: 0xffffff,
+          size: 1.9,
+          sizeAttenuation: true,
+          fog: false,
+        }),
+      ),
+    );
+    cloudsGroup.add(starPts);
+  }
+
+  // Ambient Stylized Clouds (fewer/lighter on starry/lantern skies so hero sky props shine!)
+  const cloudCount = skyVariantIndex === 3 || skyVariantIndex === 6 ? 6 : 11;
+  for (let c = 0; c < cloudCount; c++) {
     const cloud = new THREE.Group();
-    const angle = (c / 14) * Math.PI * 2;
+    const angle = (c / cloudCount) * Math.PI * 2;
     const radius = 115 + (c % 3) * 45;
     cloud.position.set(
-      70 + Math.cos(angle) * radius,
+      40 + Math.cos(angle) * radius,
       38 + (c % 4) * 11,
       -95 + Math.sin(angle) * radius,
     );
-    const baseScale = 6 + (c % 4) * 2.2;
+    const baseScale = (skyVariantIndex === 7 ? 8.0 : 6.0) + (c % 4) * 2.0;
     for (const [px, py, pz, ps] of [
       [0, 0, 0, 1.15],
       [1.1, -0.2, 0.2, 0.85],
@@ -309,10 +431,119 @@ export function buildThemedWorld(
     ]) {
       const m = new THREE.Mesh(puffGeo, cloudMat);
       m.position.set(px * baseScale, py * baseScale * 0.55, pz * baseScale);
-      m.scale.set(ps * baseScale, ps * baseScale * 0.62, ps * baseScale * 0.75);
+      m.scale.set(
+        ps * baseScale * (skyVariantIndex === 7 ? 1.5 : 1.0),
+        ps * baseScale * (skyVariantIndex === 7 ? 0.34 : 0.62),
+        ps * baseScale * 0.75,
+      );
       cloud.add(m);
     }
     cloudsGroup.add(cloud);
+  }
+
+  // Signature Animated Sky Props for each sky location!
+  if (skyVariantIndex === 0) {
+    // Hot Air Balloons
+    const balloonColors = [0xef4444, 0xfacc15, 0x38bdf8, 0xf97316, 0xa855f7, 0x10b981];
+    const envelopeGeo = trackGeo(new THREE.SphereGeometry(5.5, 12, 10));
+    const basketGeo = trackGeo(new THREE.BoxGeometry(2.1, 1.8, 2.1));
+    const basketMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x78350f, fog: false }));
+    for (let bi = 0; bi < 8; bi++) {
+      const ang = (bi / 8) * Math.PI * 2 + 0.3;
+      const dist = 105 + (bi % 3) * 35;
+      const g = new THREE.Group();
+      g.position.set(20 + Math.cos(ang) * dist, 34 + (bi % 4) * 11, -110 + Math.sin(ang) * dist);
+      const env = new THREE.Mesh(
+        envelopeGeo,
+        trackMat(new THREE.MeshBasicMaterial({ color: balloonColors[bi % balloonColors.length], fog: false })),
+      );
+      env.scale.set(1, 1.24, 1);
+      g.add(env);
+      const basket = new THREE.Mesh(basketGeo, basketMat);
+      basket.position.y = -8.6;
+      g.add(basket);
+      cloudsGroup.add(g);
+    }
+  } else if (skyVariantIndex === 1) {
+    // Floating Sky Islands
+    const rockGeo = trackGeo(new THREE.ConeGeometry(8.5, 14, 7));
+    const capGeo = trackGeo(new THREE.CylinderGeometry(8.8, 8.2, 2.4, 7));
+    const rockMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x78716c, roughness: 0.92, flatShading: true, fog: false }));
+    const grassCapMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85, flatShading: true, fog: false }));
+    for (let ii = 0; ii < 6; ii++) {
+      const ang = (ii / 6) * Math.PI * 2 + 0.4;
+      const dist = 120 + (ii % 2) * 38;
+      const island = new THREE.Group();
+      island.position.set(20 + Math.cos(ang) * dist, 38 + (ii % 3) * 12, -115 + Math.sin(ang) * dist);
+      const rock = new THREE.Mesh(rockGeo, rockMat);
+      rock.rotation.x = Math.PI;
+      rock.position.y = -7;
+      island.add(rock);
+      const cap = new THREE.Mesh(capGeo, grassCapMat);
+      cap.position.y = 1.0;
+      island.add(cap);
+      cloudsGroup.add(island);
+    }
+  } else if (skyVariantIndex === 2) {
+    // Retro-Futuristic Sky Airships / Blimps
+    const hullGeo = trackGeo(new THREE.SphereGeometry(5.5, 14, 10));
+    const finGeo = trackGeo(new THREE.BoxGeometry(0.9, 5.2, 6.2));
+    const blimpMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.25, fog: false }));
+    const blimpTrimMat = trackMat(new THREE.MeshBasicMaterial({ color: accentCol, fog: false }));
+    for (let ai = 0; ai < 4; ai++) {
+      const ang = (ai / 4) * Math.PI * 2 + 0.5;
+      const blimp = new THREE.Group();
+      blimp.position.set(25 + Math.cos(ang) * 128, 46 + (ai % 2) * 14, -110 + Math.sin(ang) * 128);
+      blimp.rotation.y = ang + Math.PI * 0.5;
+      const hull = new THREE.Mesh(hullGeo, blimpMat);
+      hull.scale.set(0.85, 0.85, 2.35);
+      blimp.add(hull);
+      const stripe = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(9.6, 1.4, 2.2)), blimpTrimMat);
+      stripe.position.y = -5.2;
+      blimp.add(stripe);
+      const fin = new THREE.Mesh(finGeo, blimpTrimMat);
+      fin.position.set(0, 0, -11);
+      blimp.add(fin);
+      cloudsGroup.add(blimp);
+    }
+  } else if (skyVariantIndex === 4) {
+    // Floating Glowing Sky Lanterns
+    const lanternGeo = trackGeo(new THREE.CylinderGeometry(1.15, 0.82, 2.2, 7));
+    const lanternMat = trackMat(
+      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.92, fog: false }),
+    );
+    for (let li = 0; li < 22; li++) {
+      const ang = (li / 22) * Math.PI * 2;
+      const dist = 70 + (li % 4) * 28;
+      const m = new THREE.Mesh(lanternGeo, lanternMat);
+      m.position.set(Math.cos(ang) * dist, 18 + ((li * 9) % 44), -110 + Math.sin(ang) * dist);
+      m.userData.baseY = m.position.y;
+      m.userData.phase = li * 0.7;
+      skyLanterns.push(m);
+      cloudsGroup.add(m);
+    }
+  } else if (skyVariantIndex === 5) {
+    // Soaring V-Formation Bird Flock
+    const wingGeo = trackGeo(new THREE.BoxGeometry(3.4, 0.22, 0.9));
+    const birdMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x0f172a, fog: false }));
+    for (let fi = 0; fi < 10; fi++) {
+      const bird = new THREE.Group();
+      const side = fi % 2 === 0 ? 1 : -1;
+      const row = Math.ceil(fi / 2);
+      bird.position.set(side * row * 6.5 - 10, 44 + (fi % 3) * 4.5, -105 - row * 4.5);
+      const wingL = new THREE.Mesh(wingGeo, birdMat);
+      wingL.position.x = -1.6;
+      wingL.rotation.z = 0.25;
+      const wingR = new THREE.Mesh(wingGeo, birdMat);
+      wingR.position.x = 1.6;
+      wingR.rotation.z = -0.25;
+      bird.add(wingL, wingR);
+      bird.userData.wingL = wingL;
+      bird.userData.wingR = wingR;
+      bird.userData.phase = fi * 0.6;
+      skyBirds.push(bird);
+      cloudsGroup.add(bird);
+    }
   }
   worldGroup.add(cloudsGroup);
 
@@ -1514,6 +1745,52 @@ export function buildThemedWorld(
   const totemUpperGeo = trackGeo(new THREE.CylinderGeometry(0.56, 0.62, 0.54, 10));
   const totemBandGeo = trackGeo(new THREE.CylinderGeometry(0.75, 0.75, 0.14, 10));
 
+  // Materials & shared geometries for additional themed obstacle styles
+  const hayMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.92, metalness: 0.02 }),
+  );
+  const iceMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xbae6fd,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.22,
+      roughness: 0.16,
+      metalness: 0.12,
+      transparent: true,
+      opacity: 0.9,
+    }),
+  );
+  const cactusMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.82, metalness: 0.02 }),
+  );
+  const lavaRockMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.9, metalness: 0.05, flatShading: true }),
+  );
+  const lavaGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xf97316,
+      emissive: 0xea580c,
+      emissiveIntensity: 1.05,
+      roughness: 0.3,
+    }),
+  );
+  const vineLeafMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.78, metalness: 0.02 }),
+  );
+  const candyPinkMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.32, metalness: 0.08 }),
+  );
+  const toriiRedMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45, metalness: 0.12 }),
+  );
+
+  const hayBaleGeo = trackGeo(new THREE.CylinderGeometry(0.68, 0.68, 1.72, 12));
+  const iceCubeGeo = trackGeo(new THREE.BoxGeometry(1.66, 1.24, 1.56));
+  const cactusTrunkGeo = trackGeo(new THREE.CylinderGeometry(0.36, 0.42, 1.48, 8));
+  const cactusArmGeo = trackGeo(new THREE.CylinderGeometry(0.2, 0.22, 0.62, 7));
+  const lavaRockGeo = trackGeo(new THREE.DodecahedronGeometry(0.84, 0));
+  const lanternBodyGeo = trackGeo(new THREE.CylinderGeometry(0.46, 0.42, 0.78, 8));
+
   const buildObstacleMesh = (obs: ObstacleDef) => {
     const seg = track.segments[obs.segmentIndex];
     if (obs.kind === 'gap') return;
@@ -1646,6 +1923,65 @@ export function buildThemedWorld(
         barB.rotation.z = Math.PI / 2;
         barB.position.set(0, 1.72, -0.1);
         pipeGroup.add(barB);
+      } else if (oStyle === 'vine_arch') {
+        for (const side of [-1, 1]) {
+          const x = side * (spanW * 0.5 - 0.22);
+          const trunk = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.34, 2.0, 8)), crateTrimMat);
+          trunk.position.set(x, 1.0, 0);
+          pipeGroup.add(trunk);
+        }
+        const beam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(spanW, 0.5, 0.5)), crateTrimMat);
+        beam.position.set(0, 1.56, 0);
+        pipeGroup.add(beam);
+        for (let vx = -spanW * 0.42; vx <= spanW * 0.42; vx += 1.4) {
+          const leaf = new THREE.Mesh(puffGeo, vineLeafMat);
+          leaf.position.set(vx, 1.72 + Math.sin(vx) * 0.12, 0.18);
+          leaf.scale.set(0.72, 0.46, 0.48);
+          pipeGroup.add(leaf);
+        }
+      } else if (oStyle === 'candy_bar') {
+        for (const side of [-1, 1]) {
+          const x = side * (spanW * 0.5 - 0.22);
+          const stick = new THREE.Mesh(pipeLegGeo, barrierWhiteMat);
+          stick.position.set(x, 0.9, 0);
+          pipeGroup.add(stick);
+        }
+        const bar = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(0.38, 0.38, spanW, 12)),
+          candyPinkMat,
+        );
+        bar.rotation.z = Math.PI / 2;
+        bar.position.set(0, 1.48, 0);
+        pipeGroup.add(bar);
+        for (let sx = -spanW * 0.4; sx <= spanW * 0.4; sx += 1.8) {
+          const ring = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.41, 0.41, 0.34, 12)), barrierWhiteMat);
+          ring.rotation.z = Math.PI / 2;
+          ring.position.set(sx, 1.48, 0);
+          pipeGroup.add(ring);
+        }
+      } else if (oStyle === 'ice_bridge') {
+        for (const side of [-1, 1]) {
+          const x = side * (spanW * 0.5 - 0.22);
+          const pillar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.56, 2.0, 0.62)), iceMat);
+          pillar.position.set(x, 1.0, 0);
+          pipeGroup.add(pillar);
+        }
+        const beam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(spanW, 0.54, 0.58)), iceMat);
+        beam.position.set(0, 1.56, 0);
+        pipeGroup.add(beam);
+      } else if (oStyle === 'torii_beam') {
+        for (const side of [-1, 1]) {
+          const x = side * (spanW * 0.5 - 0.22);
+          const pillar = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.24, 0.28, 2.05, 8)), toriiRedMat);
+          pillar.position.set(x, 1.02, 0);
+          pipeGroup.add(pillar);
+        }
+        const lowerBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(spanW + 0.5, 0.36, 0.38)), toriiRedMat);
+        lowerBeam.position.set(0, 1.42, 0);
+        pipeGroup.add(lowerBeam);
+        const topBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(spanW + 1.1, 0.28, 0.56)), cyberBodyMat);
+        topBeam.position.set(0, 1.88, 0);
+        pipeGroup.add(topBeam);
       } else {
         // Classic Yellow-and-Black Striped Industrial Pipe
         const mainPipe = new THREE.Mesh(
@@ -1785,6 +2121,67 @@ export function buildThemedWorld(
           crown.position.set(0, 1.32, 0);
           crown.scale.set(2.2, 1.0, 2.2);
           obsGroup.add(crown);
+        } else if (bStyle === 'hay_bale') {
+          const bale = new THREE.Mesh(hayBaleGeo, hayMat);
+          bale.rotation.z = Math.PI / 2;
+          bale.position.set(0, 0.68, 0);
+          bale.castShadow = true;
+          bale.receiveShadow = true;
+          obsGroup.add(bale);
+          for (const bx of [-0.46, 0.46]) {
+            const strap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.7, 0.7, 0.12, 12)), crateTrimMat);
+            strap.rotation.z = Math.PI / 2;
+            strap.position.set(bx, 0.68, 0);
+            obsGroup.add(strap);
+          }
+        } else if (bStyle === 'ice_cube') {
+          const block = new THREE.Mesh(iceCubeGeo, iceMat);
+          block.position.set(0, 0.62, 0);
+          block.castShadow = true;
+          obsGroup.add(block);
+          const cap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.72, 0.18, 1.62)), barrierWhiteMat);
+          cap.position.set(0, 1.24, 0);
+          obsGroup.add(cap);
+        } else if (bStyle === 'cactus_pod') {
+          const trunk = new THREE.Mesh(cactusTrunkGeo, cactusMat);
+          trunk.position.set(0, 0.74, 0);
+          trunk.castShadow = true;
+          obsGroup.add(trunk);
+          const armL = new THREE.Mesh(cactusArmGeo, cactusMat);
+          armL.position.set(-0.46, 0.85, 0);
+          armL.rotation.z = Math.PI * 0.3;
+          obsGroup.add(armL);
+          const armR = new THREE.Mesh(cactusArmGeo, cactusMat);
+          armR.position.set(0.46, 0.96, 0);
+          armR.rotation.z = -Math.PI * 0.28;
+          obsGroup.add(armR);
+          const flower = new THREE.Mesh(beaconGeo, candyPinkMat);
+          flower.position.set(0, 1.54, 0);
+          obsGroup.add(flower);
+        } else if (bStyle === 'lava_rock') {
+          const rock = new THREE.Mesh(lavaRockGeo, lavaRockMat);
+          rock.position.set(0, 0.7, 0);
+          rock.scale.set(1.15, 0.92, 1.0);
+          rock.castShadow = true;
+          obsGroup.add(rock);
+          const fissure = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.38, 0.2, 0.56)), lavaGlowMat);
+          fissure.position.set(0, 0.68, 0);
+          fissure.rotation.z = 0.24;
+          obsGroup.add(fissure);
+        } else if (bStyle === 'lantern_post') {
+          const base = new THREE.Mesh(crystalBaseGeo, cyberBodyMat);
+          base.position.set(0, 0.18, 0);
+          obsGroup.add(base);
+          const body = new THREE.Mesh(lanternBodyGeo, toriiRedMat);
+          body.position.set(0, 0.74, 0);
+          body.castShadow = true;
+          obsGroup.add(body);
+          const glow = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.49, 0.49, 0.26, 8)), beaconAmberMat);
+          glow.position.set(0, 0.74, 0);
+          obsGroup.add(glow);
+          const hat = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.72, 0.34, 8)), cyberBodyMat);
+          hat.position.set(0, 1.28, 0);
+          obsGroup.add(hat);
         } else {
           // Classic Rooftop AC Unit
           for (const fx of [-0.68, 0.68]) {
@@ -2353,23 +2750,85 @@ export function buildThemedWorld(
             sceneryGroup.add(peak);
           }
 
-          // Natural outdoor trees behind retaining walls on grass/park/snow slopes
-          if (
-            (soloWorld.groundTheme === 'park_grass' || soloWorld.groundTheme === 'snow_ice') &&
-            placed % 2 === 0
-          ) {
+          // Location-unique Ground Props per Solo World (7 distinct ground biomes!)
+          const soloGroundKit = (worldConfig.id - 1) % 7;
+          if (placed % 2 === 0) {
             const tx = pose.x + pose.rightX * side * (SOLO_WALL_OFFSET + 4.5 + rand() * 6);
             const tz = pose.z + pose.rightZ * side * (SOLO_WALL_OFFSET + 4.5 + rand() * 6);
-            if (!isNearTrack(tx, tz, 2.5)) {
-              const tree = new THREE.Group();
-              tree.position.set(tx, -1.85, tz);
-              const trunk = new THREE.Mesh(treeTrunkGeo, barkMat);
-              trunk.position.y = 1.1;
-              tree.add(trunk);
-              const crown = new THREE.Mesh(treeCrownGeo, treeMat);
-              crown.position.y = 3.5;
-              tree.add(crown);
-              sceneryGroup.add(tree);
+            if (!isNearTrack(tx, tz, 3.0)) {
+              const prop = new THREE.Group();
+              prop.position.set(tx, -1.85, tz);
+              if (soloWorld.groundTheme === 'snow_ice' || soloGroundKit === 3) {
+                // Alpine glacier ice spire + snow pine
+                const spire = new THREE.Mesh(treeCrownGeo, iceMat);
+                spire.scale.set(1.2, 2.2, 1.2);
+                spire.position.y = 3.8;
+                prop.add(spire);
+                const tree = new THREE.Mesh(treeCrownGeo, treeMat);
+                tree.position.set(side * 2.5, 2.2, 0);
+                prop.add(tree);
+              } else if (soloGroundKit === 1) {
+                // Desert sandstone mesa + saguaro cactus
+                const mesa = new THREE.Mesh(
+                  trackGeo(new THREE.CylinderGeometry(2.6, 3.8, 3.4, 7)),
+                  mountainMatA,
+                );
+                mesa.position.y = 1.7;
+                prop.add(mesa);
+                const cac = new THREE.Mesh(cactusTrunkGeo, cactusMat);
+                cac.scale.set(1.4, 2.2, 1.4);
+                cac.position.set(-side * 2.8, 1.6, 1.2);
+                prop.add(cac);
+              } else if (soloGroundKit === 2) {
+                // Coastal lighthouse / striped harbor beacon
+                const base = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.1, 1.4, 5.2, 8)), barrierWhiteMat);
+                base.position.y = 2.6;
+                prop.add(base);
+                const band = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.22, 1.28, 1.4, 8)), toriiRedMat);
+                band.position.y = 3.4;
+                prop.add(band);
+                const lamp = new THREE.Mesh(beaconGeo, beaconAmberMat);
+                lamp.scale.set(3.2, 3.0, 3.2);
+                lamp.position.y = 5.4;
+                prop.add(lamp);
+              } else if (soloGroundKit === 4) {
+                // Industrial silo & crane tower silhouette
+                const silo = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.8, 1.8, 7.2, 10)), steelMat);
+                silo.position.y = 3.6;
+                prop.add(silo);
+                const cap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.9, 1.8, 10)), beaconAmberMat);
+                cap.position.y = 8.0;
+                prop.add(cap);
+              } else if (soloGroundKit === 5) {
+                // Volcanic basalt column with warm magma vent
+                const col = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.2, 1.7, 6.2, 6)), lavaRockMat);
+                col.position.y = 3.1;
+                prop.add(col);
+                const ember = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.95, 8, 8)), lavaGlowMat);
+                ember.position.y = 6.3;
+                prop.add(ember);
+              } else if (soloWorld.groundTheme === 'park_grass' || soloGroundKit === 6) {
+                // Broadleaf park tree + shrine lantern
+                const trunk = new THREE.Mesh(treeTrunkGeo, barkMat);
+                trunk.position.y = 1.1;
+                prop.add(trunk);
+                const crown = new THREE.Mesh(puffGeo, treeMat);
+                crown.scale.set(2.2, 1.9, 2.2);
+                crown.position.y = 3.3;
+                prop.add(crown);
+                const lant = new THREE.Mesh(lanternBodyGeo, toriiRedMat);
+                lant.position.set(-side * 2.2, 0.8, 0.6);
+                prop.add(lant);
+              } else {
+                // Classic canyon evergreen pine
+                const trunk = new THREE.Mesh(treeTrunkGeo, barkMat);
+                trunk.position.y = 1.1;
+                prop.add(trunk);
+                const crown = new THREE.Mesh(treeCrownGeo, treeMat);
+                crown.position.y = 3.5;
+                prop.add(crown);
+              }
+              sceneryGroup.add(prop);
             }
           }
           placed++;
@@ -2572,6 +3031,24 @@ export function buildThemedWorld(
                 const roof = new THREE.Mesh(waterConeGeo, parapetCapMat);
                 roof.position.set(bx, roofTopY + 0.8 + 2.6 + 0.55, bz);
                 sceneryGroup.add(roof);
+              } else if (style === 'cyber' || style === 'arcade' || style === 'cosmic' || style === 'space') {
+                const holo = new THREE.Mesh(
+                  trackGeo(new THREE.TorusGeometry(2.6, 0.32, 6, 18)),
+                  placed % 8 === 0 ? cyberGlowCyanMat : cyberGlowPinkMat,
+                );
+                holo.position.set(bx, actualTopY + 3.8, bz);
+                holo.rotation.y = placed * 0.6;
+                sceneryGroup.add(holo);
+              } else if (style === 'toy') {
+                const dome = new THREE.Mesh(sphereGeo, placed % 8 === 0 ? candyPinkMat : beaconAmberMat);
+                dome.scale.set(qw * 0.42, qw * 0.36, qd * 0.42);
+                dome.position.set(bx, actualTopY + 0.8, bz);
+                sceneryGroup.add(dome);
+              } else if (style === 'ocean') {
+                const beacon = new THREE.Mesh(beaconGeo, beaconAmberMat);
+                beacon.scale.set(8, 8, 8);
+                beacon.position.set(bx, actualTopY + 1.6, bz);
+                sceneryGroup.add(beacon);
               } else {
                 const spire = new THREE.Mesh(spireConeGeo, parapetCapMat);
                 spire.scale.set(3.2, 8.5, 3.2);
@@ -2694,7 +3171,26 @@ export function buildThemedWorld(
     sceneryGroup,
     updateVisuals(elapsed, dt, collectedCoins, boxCooldowns, projectiles, slimeTraps, trains, cameraPos) {
       skyDome.position.copy(cameraPos);
-      cloudsGroup.rotation.y = elapsed * 0.008;
+      cloudsGroup.rotation.y = elapsed * (skyVariantIndex === 2 ? 0.014 : 0.008);
+      if (planetGroup) {
+        planetGroup.position.set(cameraPos.x - 55, 86, cameraPos.z - 245);
+        planetGroup.rotation.y = elapsed * 0.04;
+      }
+      if (auroraMesh) {
+        auroraMesh.position.set(cameraPos.x, 74 + Math.sin(elapsed * 0.8) * 3.5, cameraPos.z - 220);
+        (auroraMesh.material as THREE.MeshBasicMaterial).opacity =
+          0.26 + Math.sin(elapsed * 1.1) * 0.1;
+      }
+      for (let i = 0; i < skyLanterns.length; i++) {
+        const l = skyLanterns[i];
+        l.position.y = (l.userData.baseY as number) + Math.sin(elapsed * 1.2 + (l.userData.phase as number)) * 2.8;
+      }
+      for (let i = 0; i < skyBirds.length; i++) {
+        const b = skyBirds[i];
+        const flap = Math.sin(elapsed * 6.5 + (b.userData.phase as number)) * 0.42;
+        (b.userData.wingL as THREE.Mesh).rotation.z = flap;
+        (b.userData.wingR as THREE.Mesh).rotation.z = -flap;
+      }
       textures.speedRamp.offset.y = -(elapsed * 1.45) % 1;
 
       if (windmillBlades) {

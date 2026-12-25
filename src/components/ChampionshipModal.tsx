@@ -8,6 +8,7 @@ interface ChampionshipModalProps {
   overallStandings: ChampionshipOverallStanding[];
   onStartRound: (round: number, worldId: number) => void;
   onResetTournament: () => void;
+  previewUnlockAll?: boolean;
   onClose: () => void;
 }
 
@@ -44,6 +45,7 @@ export const ChampionshipModal: React.FC<ChampionshipModalProps> = ({
   overallStandings,
   onStartRound,
   onResetTournament,
+  previewUnlockAll = false,
   onClose,
 }) => {
   const activeRound = ROUNDS[Math.min(ROUNDS.length - 1, Math.max(0, currentRound - 1))];
@@ -120,9 +122,21 @@ export const ChampionshipModal: React.FC<ChampionshipModalProps> = ({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1 font-num text-xs font-extrabold text-[#d97706] shrink-0">
-                  <GoldCoinIcon className="w-4 h-4 shrink-0" />
-                  +{r.prize}
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-1 font-num text-xs font-extrabold text-[#d97706]">
+                    <GoldCoinIcon className="w-4 h-4 shrink-0" />
+                    +{r.prize}
+                  </div>
+                  {previewUnlockAll && (
+                    <button
+                      type="button"
+                      data-testid={`preview-play-round-${r.round}`}
+                      onClick={() => onStartRound(r.round, r.worldId)}
+                      className="arcade-btn cursor-pointer bg-[#14b8a6] hover:bg-[#2dd4bf] text-white border-2 border-[#0f172a] rounded-xl px-2.5 py-1 font-display text-[11px] font-bold"
+                    >
+                      PLAY
+                    </button>
+                  )}
                 </div>
               </div>
             );

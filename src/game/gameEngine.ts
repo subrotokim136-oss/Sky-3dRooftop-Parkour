@@ -26,7 +26,7 @@ import {
   type PursuerRigHandle,
 } from './chaseVisuals';
 import { FloatingTextPool, ParticlePool } from './particles';
-import { classifySwipeAction } from './swipeInput';
+import { createPointerSwipeTracker, type SwipeAction } from './swipeInput';
 import {
   ENDLESS_LOCATION_INTERVAL_SEC,
   JETPACK_DURATION,
@@ -177,10 +177,7 @@ export class ParkourGameEngine {
   private lastPushedHitFlashSeq = 0;
   private lastRewardCoins = 0;
 
-  private touchStartX = 0;
-  private touchStartY = 0;
-  private touchActive = false;
-  private touchSwipeFired = false;
+  private pointerTracker = createPointerSwipeTracker();
   private resizeObserver: ResizeObserver | null = null;
   private rendererReady = false;
   private loopStarted = false;
@@ -319,10 +316,15 @@ export class ParkourGameEngine {
     }
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('blur', this.handleWindowBlur);
-    this.renderer.domElement.addEventListener('touchstart', this.handleTouchStart, { passive: true });
-    this.renderer.domElement.addEventListener('touchmove', this.handleTouchMove, { passive: false });
-    this.renderer.domElement.addEventListener('touchend', this.handleTouchEnd, { passive: true });
-    this.renderer.domElement.addEventListener('touchcancel', this.handleTouchCancel, { passive: true });
+    window.addEventListener('pointerup', this.handleWindowPointerUp);
+    window.addEventListener('pointercancel', this.handlePointerCancel);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    this.renderer.domElement.classList.add('game-canvas-surface');
+    this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.addEventListener('pointermove', this.handlePointerMove);
+    this.renderer.domElement.addEventListener('pointerup', this.handlePointerUp);
+    this.renderer.domElement.addEventListener('pointercancel', this.handlePointerCancel);
+    this.renderer.domElement.addEventListener('contextmenu', this.handleContextMenu);
     this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost);
     this.rendererReady = true;
   }
@@ -954,8 +956,20 @@ export class ParkourGameEngine {
     e.preventDefault();
   };
 
+  private handleContextMenu = (e: Event) => {
+    e.preventDefault();
+  };
+
   private handleWindowBlur = () => {
     this.pendingInput = createEmptyInput();
+    this.pointerTracker.cancel();
+  };
+
+  private handleVisibilityChange = () => {
+    if (document.hidden) {
+      this.pendingInput = createEmptyInput();
+      this.pointerTracker.cancel();
+    }
   };
 
   private handleResize = () => {
@@ -967,7 +981,7 @@ export class ParkourGameEngine {
     this.renderer.setSize(w, h, false);
   };
 
-  private dispatchSwipeAction(action: ReturnType<typeof classifySwipeAction>): void {
+  private dispatchSwipeAction(action: SwipeAction): void {
     if (!action) return;
     if (action === 'left') this.triggerLeft();
     else if (action === 'right') this.triggerRight();
@@ -976,62 +990,69 @@ export class ParkourGameEngine {
     else if (action === 'slide') this.triggerSlide();
   }
 
-  private handleTouchStart = (e: TouchEvent) => {
-    if (this.race.phase !== 'playing' || e.touches.length === 0) return;
-    this.touchStartX = e.touches[0].clientX;
-    this.touchStartY = e.touches[0].clientY;
-    this.touchActive = true;
-    this.touchSwipeFired = false;
+  private handlePointerDown = (e: PointerEvent) => {
+    if (this.race.phase !== 'playing') return;
+    const started = this.pointerTracker.start(
+      e.pointerId,
+      e.pointerType,
+      e.clientX,
+      e.clientY,
+      e.button,
+    );
+    if (!started) return;
+    this.audio.unlock();
+    try {
+      this.renderer.domElement.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore environments where pointer capture is unavailable
+    }
   };
 
-  private handleTouchMove = (e: TouchEvent) => {
-    if (!this.touchActive || this.race.phase !== 'playing' || e.touches.length === 0) return;
-    e.preventDefault();
-    const curX = e.touches[0].clientX;
-    const curY = e.touches[0].clientY;
-    const dx = curX - this.touchStartX;
-    const dy = curY - this.touchStartY;
+  private handlePointerMove = (e: PointerEvent) => {
+    if (!this.pointerTracker.isActive() || this.race.phase !== 'playing') return;
     const p = this.race.player;
-    const action = classifySwipeAction({
-      dx,
-      dy,
-      thresholdPx: 18,
-      isGroundedOrCoyote: p.grounded || p.coyoteTimer > 0,
-    });
+    const action = this.pointerTracker.move(
+      e.pointerId,
+      e.clientX,
+      e.clientY,
+      p.grounded || p.coyoteTimer > 0,
+    );
     if (action) {
       this.dispatchSwipeAction(action);
-      // Re-anchor so a quick chained swipe (e.g. jump -> double jump -> fast-fall) fires with zero lift lag
-      this.touchStartX = curX;
-      this.touchStartY = curY;
-      this.touchSwipeFired = true;
     }
   };
 
-  private handleTouchEnd = (e: TouchEvent) => {
-    if (!this.touchActive || this.race.phase !== 'playing' || e.changedTouches.length === 0) {
-      this.touchActive = false;
-      this.touchSwipeFired = false;
-      return;
-    }
-    if (!this.touchSwipeFired) {
-      const dx = e.changedTouches[0].clientX - this.touchStartX;
-      const dy = e.changedTouches[0].clientY - this.touchStartY;
+  private handlePointerUp = (e: PointerEvent) => {
+    if (this.pointerTracker.getActivePointerId() !== e.pointerId) return;
+    if (this.race.phase === 'playing') {
       const p = this.race.player;
-      const action = classifySwipeAction({
-        dx,
-        dy,
-        thresholdPx: 16,
-        isGroundedOrCoyote: p.grounded || p.coyoteTimer > 0,
-      });
+      const action = this.pointerTracker.end(
+        e.pointerId,
+        e.clientX,
+        e.clientY,
+        p.grounded || p.coyoteTimer > 0,
+      );
       this.dispatchSwipeAction(action);
+    } else {
+      this.pointerTracker.cancel(e.pointerId);
     }
-    this.touchActive = false;
-    this.touchSwipeFired = false;
+    try {
+      if (this.renderer.domElement.hasPointerCapture(e.pointerId)) {
+        this.renderer.domElement.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore environments where pointer capture is unavailable
+    }
   };
 
-  private handleTouchCancel = () => {
-    this.touchActive = false;
-    this.touchSwipeFired = false;
+  private handleWindowPointerUp = (e: PointerEvent) => {
+    if (this.pointerTracker.getActivePointerId() === e.pointerId) {
+      this.handlePointerUp(e);
+    }
+  };
+
+  private handlePointerCancel = (e: PointerEvent) => {
+    this.pointerTracker.cancel(e.pointerId);
   };
 
   public startGame(): void {
@@ -1049,6 +1070,7 @@ export class ParkourGameEngine {
     this.phaseBeforePause = this.race.phase;
     this.race.phase = 'paused';
     this.pendingInput = createEmptyInput();
+    this.pointerTracker.cancel();
     this.audio.stopMusic();
     this.syncBodyState();
     this.pushHudSnapshot(true);
@@ -2127,11 +2149,15 @@ export class ParkourGameEngine {
     this.resizeObserver?.disconnect();
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('blur', this.handleWindowBlur);
+    window.removeEventListener('pointerup', this.handleWindowPointerUp);
+    window.removeEventListener('pointercancel', this.handlePointerCancel);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     if (this.renderer?.domElement) {
-      this.renderer.domElement.removeEventListener('touchstart', this.handleTouchStart);
-      this.renderer.domElement.removeEventListener('touchmove', this.handleTouchMove);
-      this.renderer.domElement.removeEventListener('touchend', this.handleTouchEnd);
-      this.renderer.domElement.removeEventListener('touchcancel', this.handleTouchCancel);
+      this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
+      this.renderer.domElement.removeEventListener('pointermove', this.handlePointerMove);
+      this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp);
+      this.renderer.domElement.removeEventListener('pointercancel', this.handlePointerCancel);
+      this.renderer.domElement.removeEventListener('contextmenu', this.handleContextMenu);
       this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost);
     }
     this.audio.dispose();

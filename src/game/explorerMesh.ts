@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { RunnerCharacterRig } from './characterMesh';
 import { createGoldenTrophyProp, createNeckMedalProp } from './podiumCelebration';
+import { attachStickmanFacialFeatures, attachStickmanHair } from './stickmanFace';
 import type { CharacterStyle, GamePhase, PodiumRole, RunnerId, RunnerState } from './types';
 
 export interface ExplorerMotionCallbacks {
@@ -390,12 +391,18 @@ export function createExplorerCharacter(
   if (canvasTex) textures.push(canvasTex);
   if (cargoTex) textures.push(cargoTex);
 
-  // PBR-tuned materials: smooth skin, woven matte cloth, worn leather, polished metallic brass
-  const skinMat = makeMat({
-    color: palette.skinColor,
-    roughness: 0.54,
-    metalness: 0.02,
+  // Matte-white porcelain 172cm stickman body + soft silver-white joint spheres
+  const bodyWhiteMat = makeMat({
+    color: 0xf6f8fb,
+    roughness: 0.42,
+    metalness: 0.04,
   });
+  const jointMat = makeMat({
+    color: 0xdce3ec,
+    roughness: 0.46,
+    metalness: 0.08,
+  });
+  const skinMat = bodyWhiteMat;
   const jacketMat = makeMat({
     color: jacketTex ? 0xffffff : new THREE.Color(palette.jacketHex),
     ...(jacketTex ? { map: jacketTex } : {}),
@@ -568,281 +575,142 @@ export function createExplorerCharacter(
     root.add(playerGroundRingGroup);
   }
 
-  // ── PELVIS, CARGO WAIST & LEATHER UTILITY BELT ──
+  // ── 172cm (1.72m) WHITE HUMAN-PROPORTIONED STICKMAN ANATOMY ──
+  // Exact vertical landmarks (1.0 unit = 1m):
+  // Sole = 0.00 | Ankle = 0.07 | Knee = 0.47 | Hip = 0.87 | Pelvis = 0.88
+  // Torso base = 0.92 | Shoulders = 1.36 (local 0.44) | Head base = 1.40 (local 0.48)
+  // Head center = 1.61 (local 0.21) | Head crown = 1.72m (172cm!)
+  const irisColors: Record<RunnerId, number> = {
+    player: 0x0f766e,
+    rival_1: 0x7c3aed,
+    rival_2: 0x16a34a,
+    rival_3: 0x2563eb,
+    rival_4: 0x92400e,
+  };
+  const primaryTrimMat = jacketMat;
+
+  // Pelvis / Waist Ball
   const pelvisGroup = new THREE.Group();
-  pelvisGroup.position.set(0, 0.94, 0);
+  pelvisGroup.position.set(0, 0.88, 0);
   bodyPivot.add(pelvisGroup);
 
   const pelvisMesh = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.36, 0.17, 0.23)),
-    cargoMat,
+    trackGeo(new THREE.CapsuleGeometry(0.068, 0.11, 6, 12)),
+    bodyWhiteMat,
   );
+  pelvisMesh.rotation.z = Math.PI / 2;
+  pelvisMesh.scale.set(1.0, 1.0, 0.78);
   pelvisMesh.castShadow = true;
   pelvisMesh.receiveShadow = true;
   pelvisGroup.add(pelvisMesh);
 
-  // Rugged leather utility belt & pouches (hidden in casual outdoor solo t-shirt/shorts mode)
-  if (!isCasualSolo) {
-    const beltMesh = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.39, 0.065, 0.255)),
-      leatherMat,
-    );
-    beltMesh.position.set(0, 0.06, 0);
-    beltMesh.castShadow = true;
-    pelvisGroup.add(beltMesh);
+  // Subtle colored athletic waist band so racers stay distinguishable
+  const waistBand = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.076, 0.074, 0.042, 12)),
+    primaryTrimMat,
+  );
+  waistBand.scale.set(1.38, 1.0, 0.82);
+  waistBand.position.set(0, 0.04, 0);
+  pelvisGroup.add(waistBand);
 
-    const buckleOuter = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.082, 0.075, 0.024)),
-      brassMat,
-    );
-    buckleOuter.position.set(0, 0.06, -0.132);
-    pelvisGroup.add(buckleOuter);
-
-    for (const side of [-1, 1]) {
-      const pouch = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.07, 0.11, 0.12)),
-        darkLeatherMat,
-      );
-      pouch.position.set(side * 0.215, 0.02, 0.02);
-      pouch.castShadow = true;
-      pelvisGroup.add(pouch);
-
-      const clasp = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.018, 0.024, 0.026)),
-        brassMat,
-      );
-      clasp.position.set(side * 0.252, 0.03, 0.02);
-      pelvisGroup.add(clasp);
-    }
-    const backPouch = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.14, 0.095, 0.065)),
-      leatherMat,
-    );
-    backPouch.position.set(-0.08, 0.02, 0.145);
-    backPouch.castShadow = true;
-    pelvisGroup.add(backPouch);
-
-    const carabiner = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(0.028, 0.007, 6, 12)),
-      brassMat,
-    );
-    carabiner.position.set(0.11, 0.01, 0.14);
-    carabiner.rotation.x = 0.2;
-    pelvisGroup.add(carabiner);
-  }
-
-  // ── ARTICULATED SPINE & TACTICAL EXPLORER JACKET ──
+  // ── SLENDER ARTICULATED STICKMAN TORSO (0.92m -> 1.40m) ──
   const torsoGroup = new THREE.Group();
-  torsoGroup.position.set(0, 1.0, 0);
+  torsoGroup.position.set(0, 0.92, 0);
   bodyPivot.add(torsoGroup);
 
-  // Athletic tapered lower torso (abdomen)
-  const lowerTorso = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.165, 0.145, 0.22, 12)),
-    jacketMat,
+  // Slender waist-to-ribcage column
+  const spineCore = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.066, 0.056, 0.24, 12)),
+    bodyWhiteMat,
   );
-  lowerTorso.scale.set(1.16, 1.0, 0.78);
-  lowerTorso.position.set(0, 0.11, 0);
-  lowerTorso.castShadow = true;
-  lowerTorso.receiveShadow = true;
-  torsoGroup.add(lowerTorso);
+  spineCore.scale.set(1.18, 1.0, 0.82);
+  spineCore.position.set(0, 0.12, 0);
+  spineCore.castShadow = true;
+  spineCore.receiveShadow = true;
+  torsoGroup.add(spineCore);
 
-  // Broad muscular upper chest in fitted tactical jacket
+  // Tapered upper chest / ribcage
   const upperChest = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.205, 0.165, 0.31, 14)),
-    jacketMat,
+    trackGeo(new THREE.CapsuleGeometry(0.088, 0.15, 6, 12)),
+    bodyWhiteMat,
   );
-  upperChest.scale.set(1.18, 1.0, 0.76);
-  upperChest.position.set(0, 0.36, 0);
+  upperChest.scale.set(1.32, 1.0, 0.72);
+  upperChest.position.set(0, 0.34, 0);
   upperChest.castShadow = true;
   upperChest.receiveShadow = true;
   torsoGroup.add(upperChest);
 
-  if (!isCasualSolo) {
-    // Warm cream henley shirt visible at open front V-neck
-    const frontShirt = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.11, 0.26, 0.04)),
-      henleyMat,
-    );
-    frontShirt.position.set(0, 0.37, -0.145);
-    torsoGroup.add(frontShirt);
-
-    // Reinforced leather shoulder patches & standing jacket collar
-    for (const side of [-1, 1]) {
-      const patch = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.14, 0.06, 0.19)),
-        leatherMat,
-      );
-      patch.position.set(side * 0.165, 0.49, 0.0);
-      patch.rotation.z = -side * 0.18;
-      patch.castShadow = true;
-      torsoGroup.add(patch);
-    }
-
-    const jacketCollar = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.105, 0.125, 0.085, 12, 1, true)),
-      jacketDarkMat,
-    );
-    jacketCollar.position.set(0, 0.525, 0.01);
-    torsoGroup.add(jacketCollar);
-  } else {
-    // Clean crew-neck athletic t-shirt collar
-    const teeCollar = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(0.085, 0.018, 6, 14)),
-      jacketDarkMat,
-    );
-    teeCollar.rotation.x = Math.PI / 2;
-    teeCollar.position.set(0, 0.515, 0.0);
-    torsoGroup.add(teeCollar);
-  }
-
-  // Urban parkour draped hood collar (Zoe)
-  if (palette.hasHood) {
-    const hoodDrape = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.28, 0.16, 0.14)),
-      jacketDarkMat,
-    );
-    hoodDrape.position.set(0, 0.48, 0.14);
-    hoodDrape.rotation.x = 0.28;
-    hoodDrape.castShadow = true;
-    torsoGroup.add(hoodDrape);
-  }
-
-  // Sleek athletic tracksuit / pro-runner racing stripes across back & chest (Maya & Blaze)
-  if (palette.hasTrackStripes) {
-    const backStripe = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.36, 0.065, 0.04)),
-      jacketDarkMat,
-    );
-    backStripe.position.set(0, 0.41, 0.148);
-    torsoGroup.add(backStripe);
-    const vTrim = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.06, 0.34, 0.035)),
-      jacketDarkMat,
-    );
-    vTrim.position.set(0, 0.25, 0.146);
-    torsoGroup.add(vTrim);
-  }
-
-  // Cross-chest diagonal leather harness strap + brass chest clip (Explorer mode only)
-  const chestStrap = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.055, 0.56, 0.285)),
-    leatherMat,
+  // Collarbone crossbar joining both shoulders
+  const collarBar = new THREE.Mesh(
+    trackGeo(new THREE.CapsuleGeometry(0.036, 0.32, 5, 10)),
+    bodyWhiteMat,
   );
-  chestStrap.position.set(0, 0.29, 0);
-  chestStrap.rotation.z = 0.58;
-  chestStrap.visible = palette.showBackpack && !isCasualSolo;
-  torsoGroup.add(chestStrap);
+  collarBar.rotation.z = Math.PI / 2;
+  collarBar.position.set(0, 0.43, 0);
+  collarBar.castShadow = true;
+  torsoGroup.add(collarBar);
 
-  // ── BACKPACK (HERO VIEW FROM BEHIND!) ──
+  // Slim colored athletic chest/back sash so Player/Rivals/Skins read clearly from behind
+  const chestBand = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.118, 0.098, 0.065, 12)),
+    primaryTrimMat,
+  );
+  chestBand.scale.set(1.06, 1.0, 0.68);
+  chestBand.position.set(0, 0.36, 0);
+  torsoGroup.add(chestBand);
+
+  const spineStripe = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.042, 0.24, 0.025)),
+    accentMat,
+  );
+  spineStripe.position.set(0, 0.29, 0.068);
+  torsoGroup.add(spineStripe);
+
+  // Compact light backpack (only if runner has backpack)
   const backpackGroup = new THREE.Group();
-  backpackGroup.position.set(0, 0.32, isCasualSolo ? 0.18 : 0.195);
+  backpackGroup.position.set(0, 0.28, 0.125);
   backpackGroup.visible = palette.showBackpack;
   torsoGroup.add(backpackGroup);
 
   const packBody = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(isCasualSolo ? 0.28 : 0.31, isCasualSolo ? 0.36 : 0.39, isCasualSolo ? 0.14 : 0.16)),
+    trackGeo(new THREE.BoxGeometry(0.22, 0.26, 0.1)),
     backpackMat,
   );
   packBody.castShadow = true;
-  packBody.receiveShadow = true;
   backpackGroup.add(packBody);
 
   const packFlap = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(isCasualSolo ? 0.27 : 0.325, isCasualSolo ? 0.085 : 0.11, isCasualSolo ? 0.15 : 0.175)),
-    isCasualSolo ? darkLeatherMat : backpackMat,
+    trackGeo(new THREE.BoxGeometry(0.228, 0.075, 0.108)),
+    isCasualSolo ? darkLeatherMat : accentMat,
   );
-  packFlap.position.set(0, 0.15, 0.005);
-  packFlap.rotation.x = 0.08;
-  packFlap.castShadow = true;
+  packFlap.position.set(0, 0.1, 0.004);
   backpackGroup.add(packFlap);
 
-  const packLowerPocket = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(isCasualSolo ? 0.22 : 0.25, 0.13, 0.05)),
-    backpackMat,
-  );
-  packLowerPocket.position.set(0, -0.09, 0.085);
-  packLowerPocket.castShadow = true;
-  backpackGroup.add(packLowerPocket);
-
   for (const side of [-1, 1]) {
-    if (!isCasualSolo) {
-      const vStrap = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.036, 0.38, 0.025)),
-        leatherMat,
-      );
-      vStrap.position.set(side * 0.095, 0.01, 0.086);
-      backpackGroup.add(vStrap);
-
-      const brassClasp = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.046, 0.036, 0.032)),
-        brassMat,
-      );
-      brassClasp.position.set(side * 0.095, 0.05, 0.092);
-      backpackGroup.add(brassClasp);
-    }
-
-    const shoulderStrap = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.046, 0.42, 0.33)),
+    const strap = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.026, 0.28, 0.18)),
       isCasualSolo ? darkLeatherMat : leatherMat,
     );
-    shoulderStrap.position.set(side * 0.132, 0.04, -0.165);
-    backpackGroup.add(shoulderStrap);
+    strap.position.set(side * 0.088, 0.04, -0.095);
+    backpackGroup.add(strap);
   }
 
-  if (!isCasualSolo) {
-    const bedroll = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.062, 0.062, 0.35, 10)),
-      bedrollMat,
-    );
-    bedroll.rotation.z = Math.PI / 2;
-    bedroll.position.set(0, 0.25, -0.01);
-    bedroll.castShadow = true;
-    backpackGroup.add(bedroll);
-
-    for (const side of [-1, 1]) {
-      const tieStrap = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.067, 0.067, 0.026, 10)),
-        leatherMat,
-      );
-      tieStrap.rotation.z = Math.PI / 2;
-      tieStrap.position.set(side * 0.1, 0.25, -0.01);
-      backpackGroup.add(tieStrap);
-    }
-
-    const ropeCoil = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(0.065, 0.019, 7, 14)),
-      ropeMat,
-    );
-    ropeCoil.rotation.y = Math.PI / 2;
-    ropeCoil.position.set(0.175, -0.02, 0.01);
-    ropeCoil.castShadow = true;
-    backpackGroup.add(ropeCoil);
-
-    const canteen = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.042, 0.045, 0.13, 10)),
-      brassMat,
-    );
-    canteen.position.set(-0.18, -0.08, 0.01);
-    backpackGroup.add(canteen);
-  }
-
-  // ── RED/AMBER ADVENTURER NECK SCARF + FLOWING CLOTH TAILS (hidden in casual outdoor solo mode) ──
+  // Flowing scarf (non-solo players)
   const scarfWrap = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(0.105, 0.042, 8, 16)),
+    trackGeo(new THREE.TorusGeometry(0.072, 0.024, 8, 16)),
     scarfMat,
   );
   scarfWrap.rotation.x = Math.PI / 2 + 0.16;
-  scarfWrap.position.set(0, 0.545, 0.01);
+  scarfWrap.position.set(0, 0.47, 0.01);
   scarfWrap.castShadow = true;
   scarfWrap.visible = !isCasualSolo;
   torsoGroup.add(scarfWrap);
 
   const scarfKnot = new THREE.Mesh(
-    trackGeo(new THREE.SphereGeometry(0.052, 8, 8)),
+    trackGeo(new THREE.SphereGeometry(0.032, 8, 8)),
     scarfMat,
   );
-  scarfKnot.position.set(0.11, 0.56, 0.09);
+  scarfKnot.position.set(0.075, 0.48, 0.068);
   scarfKnot.visible = !isCasualSolo;
   torsoGroup.add(scarfKnot);
 
@@ -858,12 +726,12 @@ export function createExplorerCharacter(
     for (let i = 0; i < linkCount; i++) {
       const pivot = new THREE.Group();
       if (i === 0) {
-        pivot.position.set(offsetX, 0.57 + offsetY, 0.105);
+        pivot.position.set(offsetX, 0.48 + offsetY, 0.078);
       } else {
         pivot.position.set(0, 0, linkLen);
       }
       const w = widthStart * (1 - i * 0.09);
-      const segGeo = trackGeo(new THREE.BoxGeometry(w, 0.018, linkLen * 1.12));
+      const segGeo = trackGeo(new THREE.BoxGeometry(w, 0.015, linkLen * 1.12));
       const segMesh = new THREE.Mesh(segGeo, scarfMat);
       segMesh.position.set(0, 0, linkLen * 0.5);
       segMesh.castShadow = true;
@@ -875,176 +743,91 @@ export function createExplorerCharacter(
     return pivots;
   };
 
-  const scarfMainChain = isCasualSolo ? [] : buildScarfTail(6, 0.185, 0.125, 0.12, 0.025);
-  const scarfSubChain = isCasualSolo ? [] : buildScarfTail(5, 0.16, 0.088, 0.165, -0.005);
+  const scarfMainChain = isCasualSolo ? [] : buildScarfTail(5, 0.165, 0.095, 0.085, 0.015);
+  const scarfSubChain = isCasualSolo ? [] : buildScarfTail(4, 0.14, 0.068, 0.115, -0.01);
 
-  // ── ARTICULATED NECK, SCULPTED HUMAN HEAD & DYNAMIC TEXTURED HAIR ──
+  // ── NECK, WHITE 172cm SCULPTED HEAD, FULL FACE & HAIR (world top = 1.72m!) ──
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 0.56, 0);
+  headGroup.position.set(0, 0.48, 0);
   torsoGroup.add(headGroup);
 
   const neck = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.058, 0.068, 0.11, 10)),
-    skinMat,
+    trackGeo(new THREE.CylinderGeometry(0.036, 0.042, 0.11, 10)),
+    bodyWhiteMat,
   );
-  neck.position.set(0, 0.04, 0);
+  neck.position.set(0, 0.055, 0);
   neck.castShadow = true;
   headGroup.add(neck);
 
-  // Sculpted human head (cranium + tapered athletic jawline)
+  // Sculpted white oval adult head (center y=0.21 local -> 1.61m world, ry=0.11 -> top=1.72m EXACTLY!)
+  const headRadius = 0.098;
+  const headCenterY = 0.21;
   const cranium = new THREE.Mesh(
-    trackGeo(new THREE.SphereGeometry(0.135, 16, 14)),
-    skinMat,
+    trackGeo(new THREE.SphereGeometry(headRadius, 18, 16)),
+    bodyWhiteMat,
   );
-  cranium.scale.set(0.92, 1.06, 0.98);
-  cranium.position.set(0, 0.2, 0);
+  cranium.scale.set(0.95, 1.12, 1.03);
+  cranium.position.set(0, headCenterY, 0);
   cranium.castShadow = true;
   headGroup.add(cranium);
 
-  const jaw = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.105, 0.072, 0.11, 10)),
-    skinMat,
-  );
-  jaw.scale.set(0.95, 1.0, 0.92);
-  jaw.position.set(0, 0.115, -0.02);
-  headGroup.add(jaw);
+  // Crisp full human face: eyes, irises, pupils, catchlights, lashes, eyebrows ("bhuru"), nose, ears, mouth ("mukh")
+  attachStickmanFacialFeatures(headGroup, headCenterY, bodyWhiteMat, trackGeo, makeMat, {
+    hairColor: palette.hairColor,
+    irisColor: irisColors[runnerId],
+    browTilt: runnerId === 'rival_3' ? -0.2 : -0.1,
+    mouthStyle: runnerId === 'rival_3' ? 'determined' : 'smile',
+    headRadius,
+  });
 
-  // Ears, nose, brow & determined explorer eyes
-  const earGeo = trackGeo(new THREE.SphereGeometry(0.032, 8, 8));
-  for (const side of [-1, 1]) {
-    const ear = new THREE.Mesh(earGeo, skinMat);
-    ear.scale.set(0.45, 1.0, 0.72);
-    ear.position.set(side * 0.125, 0.19, 0.01);
-    headGroup.add(ear);
+  // Full sculpted human hair ("chul")
+  attachStickmanHair(headGroup, headCenterY, hairMat, trackGeo, headRadius, true);
 
-    const eyeWhite = new THREE.Mesh(
-      trackGeo(new THREE.SphereGeometry(0.022, 8, 8)),
-      eyeWhiteMat,
-    );
-    eyeWhite.position.set(side * 0.044, 0.205, -0.118);
-    headGroup.add(eyeWhite);
-
-    const iris = new THREE.Mesh(
-      trackGeo(new THREE.SphereGeometry(0.013, 8, 8)),
-      irisMat,
-    );
-    iris.position.set(side * 0.044, 0.205, -0.134);
-    headGroup.add(iris);
-
-    const brow = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.045, 0.014, 0.018)),
-      hairMat,
-    );
-    brow.position.set(side * 0.046, 0.236, -0.124);
-    brow.rotation.z = side * -0.12;
-    headGroup.add(brow);
-  }
-
-  const nose = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.022, 0.055, 6)), skinMat);
-  nose.rotation.x = -Math.PI * 0.42;
-  nose.position.set(0, 0.175, -0.136);
-  headGroup.add(nose);
-
-  // Dynamic sculpted layered explorer hair crown + wind-reactive hair strands
-  const hairCap = new THREE.Mesh(
-    trackGeo(new THREE.SphereGeometry(0.145, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.58)),
-    hairMat,
-  );
-  hairCap.scale.set(0.96, 1.04, 1.04);
-  hairCap.position.set(0, 0.222, 0.016);
-  hairCap.rotation.x = 0.26;
-  hairCap.castShadow = true;
-  headGroup.add(hairCap);
-
-  // Swept front adventurer fringe
-  const fringe = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.21, 0.065, 0.09)),
-    hairMat,
-  );
-  fringe.position.set(-0.01, 0.295, -0.075);
-  fringe.rotation.set(0.32, 0.12, -0.1);
-  headGroup.add(fringe);
-
-  // Flowing back & nape hair locks (hidden for short neat hair in casualOutdoorSolo mode)
   const hairTailPivots: THREE.Group[] = [];
-  if (!isCasualSolo) {
-    const lockSpecs = [
-      { x: 0, y: 0.2, z: 0.12, w: 0.14, h: 0.16, d: 0.065 },
-      { x: -0.085, y: 0.21, z: 0.095, w: 0.085, h: 0.15, d: 0.06 },
-      { x: 0.085, y: 0.21, z: 0.095, w: 0.085, h: 0.15, d: 0.06 },
-      { x: 0.02, y: 0.285, z: 0.09, w: 0.13, h: 0.11, d: 0.075 },
-    ];
-    for (const spec of lockSpecs) {
-      const hp = new THREE.Group();
-      hp.position.set(spec.x, spec.y, spec.z);
-      const lockMesh = new THREE.Mesh(
-        trackGeo(new THREE.ConeGeometry(spec.w * 0.55, spec.h, 6)),
-        hairMat,
-      );
-      lockMesh.rotation.x = Math.PI * 0.85;
-      lockMesh.position.set(0, -spec.h * 0.35, spec.d * 0.45);
-      lockMesh.scale.set(1.15, 1.0, 0.65);
-      lockMesh.castShadow = true;
-      hp.add(lockMesh);
-      headGroup.add(hp);
-      hairTailPivots.push(hp);
-    }
-  }
-
-  // Distinct athletic headgear for Maya, Zoe, Blaze, and special skins
   if (palette.headGear === 'ponytail') {
-    // Maya: High sporty ponytail with crisp white athletic tie
     const ponyPivot = new THREE.Group();
-    ponyPivot.position.set(0, 0.3, 0.12);
-    const tie = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.044, 0.016, 6, 12)), accentMat);
+    ponyPivot.position.set(0, headCenterY + 0.06, 0.1);
+    const tie = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.032, 0.012, 6, 12)), accentMat);
     ponyPivot.add(tie);
-    const tailUpper = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.068, 10, 8)), hairMat);
-    tailUpper.position.set(0, 0.02, 0.045);
-    ponyPivot.add(tailUpper);
-    const tail = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.072, 0.34, 8)), hairMat);
+    const tail = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.052, 0.26, 8)), hairMat);
     tail.rotation.x = Math.PI * 0.84;
-    tail.position.set(0, -0.14, 0.11);
+    tail.position.set(0, -0.11, 0.088);
     tail.castShadow = true;
     ponyPivot.add(tail);
     headGroup.add(ponyPivot);
     hairTailPivots.push(ponyPivot);
   } else if (palette.headGear === 'twin_buns_visor') {
-    // Zoe: Iconic twin high space-buns + purple urban visor cap
     for (const side of [-1, 1]) {
-      const bun = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.076, 10, 8)), hairMat);
-      bun.position.set(side * 0.125, 0.34, 0.04);
+      const bun = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.056, 10, 8)), hairMat);
+      bun.position.set(side * 0.095, headCenterY + 0.11, 0.032);
       bun.castShadow = true;
       headGroup.add(bun);
-      const bunRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.058, 0.014, 6, 12)), accentMat);
-      bunRing.position.set(side * 0.115, 0.32, 0.04);
+      const bunRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.042, 0.01, 6, 12)), accentMat);
+      bunRing.position.set(side * 0.088, headCenterY + 0.095, 0.032);
       bunRing.rotation.z = side * 0.55;
       headGroup.add(bunRing);
     }
     const band = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(0.14, 0.024, 6, 16)),
+      trackGeo(new THREE.TorusGeometry(0.106, 0.016, 6, 16)),
       accentMat,
     );
     band.rotation.x = Math.PI / 2 - 0.14;
-    band.position.set(0, 0.25, 0.0);
+    band.position.set(0, headCenterY + 0.05, 0);
     headGroup.add(band);
     const brim = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.25, 0.02, 0.13)),
+      trackGeo(new THREE.BoxGeometry(0.18, 0.016, 0.09)),
       accentMat,
     );
-    brim.position.set(0, 0.255, -0.145);
+    brim.position.set(0, headCenterY + 0.052, -0.108);
     brim.rotation.x = 0.14;
     headGroup.add(brim);
   } else if (palette.headGear === 'spiky_goggles') {
-    // Blaze: Multi-spike pro-runner hair crown + metallic tinted sport goggles
-    const spikeGeo = trackGeo(new THREE.ConeGeometry(0.042, 0.14, 6));
+    const spikeGeo = trackGeo(new THREE.ConeGeometry(0.034, 0.11, 6));
     const spikeCoords: [number, number, number, number, number][] = [
-      [0, 0.36, -0.02, -0.25, 0],
-      [-0.075, 0.34, 0.01, -0.1, 0.38],
-      [0.075, 0.34, 0.01, -0.1, -0.38],
-      [0, 0.34, 0.08, 0.38, 0],
-      [-0.065, 0.31, 0.1, 0.45, 0.28],
-      [0.065, 0.31, 0.1, 0.45, -0.28],
-      [0, 0.33, -0.09, -0.52, 0],
+      [0, headCenterY + 0.125, -0.02, -0.25, 0],
+      [-0.06, headCenterY + 0.105, 0.01, -0.1, 0.38],
+      [0.06, headCenterY + 0.105, 0.01, -0.1, -0.38],
+      [0, headCenterY + 0.105, 0.07, 0.38, 0],
     ];
     for (const [sx, sy, sz, rx, rz] of spikeCoords) {
       const spike = new THREE.Mesh(spikeGeo, hairMat);
@@ -1053,12 +836,13 @@ export function createExplorerCharacter(
       spike.castShadow = true;
       headGroup.add(spike);
     }
+    // Rest goggles up on forehead so eyes & eyebrows stay fully visible!
     const strap = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(0.142, 0.02, 6, 16)),
+      trackGeo(new THREE.TorusGeometry(0.108, 0.014, 6, 16)),
       darkLeatherMat,
     );
     strap.rotation.x = Math.PI / 2 - 0.14;
-    strap.position.set(0, 0.255, 0.0);
+    strap.position.set(0, headCenterY + 0.078, 0.0);
     headGroup.add(strap);
     const tintedLensMat = makeMat({
       color: 0x0ea5e9,
@@ -1068,275 +852,163 @@ export function createExplorerCharacter(
       metalness: 0.82,
     });
     for (const side of [-1, 1]) {
-      const rim = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.046, 0.046, 0.024, 10)),
-        darkLeatherMat,
-      );
-      rim.rotation.x = Math.PI / 2;
-      rim.position.set(side * 0.054, 0.268, -0.126);
-      headGroup.add(rim);
       const lens = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.038, 0.038, 0.03, 10)),
+        trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.02, 10)),
         tintedLensMat,
       );
       lens.rotation.x = Math.PI / 2;
-      lens.position.set(side * 0.054, 0.268, -0.132);
+      lens.position.set(side * 0.036, headCenterY + 0.088, -0.095);
       headGroup.add(lens);
     }
   } else if (palette.headGear === 'beanie') {
     const dome = new THREE.Mesh(
-      trackGeo(new THREE.SphereGeometry(0.152, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+      trackGeo(new THREE.SphereGeometry(0.114, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.48)),
       jacketDarkMat,
     );
-    dome.position.set(0, 0.23, 0.01);
+    dome.position.set(0, headCenterY + 0.032, 0.012);
     dome.castShadow = true;
     headGroup.add(dome);
     const cuff = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(0.142, 0.026, 6, 16)),
+      trackGeo(new THREE.TorusGeometry(0.108, 0.019, 6, 16)),
       accentMat,
     );
     cuff.rotation.x = Math.PI / 2 - 0.1;
-    cuff.position.set(0, 0.235, 0.01);
+    cuff.position.set(0, headCenterY + 0.056, 0.008);
     headGroup.add(cuff);
+  } else {
+    // Player / Solo sporty swept hair crest + slim headband
+    const band = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(0.106, 0.012, 6, 16)),
+      isCasualSolo ? primaryTrimMat : scarfMat,
+    );
+    band.rotation.x = Math.PI / 2 - 0.14;
+    band.position.set(0, headCenterY + 0.06, 0.004);
+    headGroup.add(band);
   }
 
-  // ── ARTICULATED 3-JOINT ARMS (SHOULDER -> ROLLED SLEEVE -> ELBOW -> FOREARM -> WRIST -> GLOVES / WRIST WRAPS) ──
-  const sleeveGeo = trackGeo(new THREE.CapsuleGeometry(0.066, 0.17, 6, 10));
-  const cuffGeo = trackGeo(new THREE.CylinderGeometry(0.074, 0.07, 0.055, 10));
-  const forearmGeo = trackGeo(new THREE.CapsuleGeometry(0.048, 0.2, 6, 10));
-  const glovePalmGeo = trackGeo(new THREE.BoxGeometry(0.072, 0.088, 0.054));
-  const fingersGeo = trackGeo(new THREE.BoxGeometry(0.064, 0.042, 0.036));
-  const watchGeo = trackGeo(new THREE.CylinderGeometry(0.053, 0.053, 0.036, 10));
-  const wristWrapGeo = trackGeo(new THREE.CylinderGeometry(0.055, 0.052, 0.095, 10));
+  // ── SLENDER ARTICULATED WHITE STICKMAN ARMS (Shoulder 1.36m, length 0.59m) ──
+  const jointBallGeo = trackGeo(new THREE.SphereGeometry(0.036, 10, 8));
+  const upperArmGeo = trackGeo(new THREE.CapsuleGeometry(0.029, 0.21, 5, 10));
+  const forearmGeo = trackGeo(new THREE.CapsuleGeometry(0.025, 0.2, 5, 10));
+  const handPalmGeo = trackGeo(new THREE.SphereGeometry(0.036, 10, 8));
+  const thumbGeo = trackGeo(new THREE.CapsuleGeometry(0.011, 0.028, 4, 6));
+  const wristBandGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.031, 0.04, 10));
 
-  const buildExplorerArm = (side: -1 | 1) => {
+  const buildStickmanArm = (side: -1 | 1) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.255, 0.46, 0);
+    shoulder.position.set(side * 0.205, 0.43, 0);
     torsoGroup.add(shoulder);
 
-    if (isCasualSolo) {
-      // Short-sleeve sky-blue athletic t-shirt + bare athletic upper arm & forearm
-      const shortSleeve = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.068, 0.064, 0.16, 10)),
-        jacketMat,
-      );
-      shortSleeve.position.set(0, -0.075, 0);
-      shortSleeve.castShadow = true;
-      shoulder.add(shortSleeve);
+    const shoulderJoint = new THREE.Mesh(jointBallGeo, jointMat);
+    shoulderJoint.castShadow = true;
+    shoulder.add(shoulderJoint);
 
-      const bareUpper = new THREE.Mesh(
-        trackGeo(new THREE.CapsuleGeometry(0.052, 0.13, 6, 10)),
-        skinMat,
-      );
-      bareUpper.position.set(0, -0.2, 0);
-      bareUpper.castShadow = true;
-      shoulder.add(bareUpper);
-    } else {
-      // Tactical jacket sleeve (or black compression sleeve for Blaze's pro-runner vest)
-      const upperSleeve = new THREE.Mesh(
-        sleeveGeo,
-        palette.sleeveUseDark ? jacketDarkMat : jacketMat,
-      );
-      upperSleeve.position.set(0, -0.125, 0);
-      upperSleeve.castShadow = true;
-      shoulder.add(upperSleeve);
+    const upperArm = new THREE.Mesh(upperArmGeo, bodyWhiteMat);
+    upperArm.position.set(0, -0.135, 0);
+    upperArm.castShadow = true;
+    shoulder.add(upperArm);
 
-      const rolledCuff = new THREE.Mesh(cuffGeo, jacketDarkMat);
-      rolledCuff.position.set(0, -0.235, 0);
-      rolledCuff.castShadow = true;
-      shoulder.add(rolledCuff);
-    }
-
-    // Articulated Elbow + muscular forearm
     const elbow = new THREE.Group();
-    elbow.position.set(0, -0.285, 0);
+    elbow.position.set(0, -0.265, 0);
     shoulder.add(elbow);
 
-    const forearm = new THREE.Mesh(forearmGeo, skinMat);
-    forearm.position.set(0, -0.135, 0);
+    const elbowJoint = new THREE.Mesh(jointBallGeo, jointMat);
+    elbowJoint.scale.setScalar(0.84);
+    elbow.add(elbowJoint);
+
+    const forearm = new THREE.Mesh(forearmGeo, bodyWhiteMat);
+    forearm.position.set(0, -0.128, 0);
     forearm.castShadow = true;
     elbow.add(forearm);
 
-    if (palette.hasWristWraps) {
-      // Maya: Sporty white athletic wrist wraps on both arms
-      const wrap = new THREE.Mesh(wristWrapGeo, accentMat);
-      wrap.position.set(0, -0.215, 0);
-      elbow.add(wrap);
-    } else if (side === -1 && !isCasualSolo) {
-      // Rugged explorer field watch on left wrist
-      const watchBand = new THREE.Mesh(watchGeo, darkLeatherMat);
-      watchBand.position.set(0, -0.225, 0);
-      elbow.add(watchBand);
-      const watchDial = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.015, 8)),
-        brassMat,
-      );
-      watchDial.rotation.z = Math.PI / 2;
-      watchDial.position.set(-0.052, -0.225, 0);
-      elbow.add(watchDial);
-    }
+    // Subtle colored athletic wristband
+    const wristBand = new THREE.Mesh(wristBandGeo, primaryTrimMat);
+    wristBand.position.set(0, -0.22, 0);
+    elbow.add(wristBand);
 
-    // Articulated Wrist + Hands (bare hands for casual outdoor solo / Maya, fingerless gloves for explorer)
     const wrist = new THREE.Group();
-    wrist.position.set(0, -0.265, 0);
+    wrist.position.set(0, -0.255, 0);
     elbow.add(wrist);
 
-    const glovePalm = new THREE.Mesh(
-      glovePalmGeo,
-      palette.hasWristWraps || isCasualSolo ? skinMat : darkLeatherMat,
-    );
-    glovePalm.position.set(0, -0.042, 0);
-    glovePalm.castShadow = true;
-    wrist.add(glovePalm);
+    const hand = new THREE.Mesh(handPalmGeo, bodyWhiteMat);
+    hand.scale.set(0.82, 1.18, 0.65);
+    hand.position.set(0, -0.032, 0);
+    hand.castShadow = true;
+    wrist.add(hand);
 
-    if (!palette.hasWristWraps && !isCasualSolo) {
-      const knuckleGuard = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.075, 0.024, 0.024)),
-        leatherMat,
-      );
-      knuckleGuard.position.set(0, -0.068, 0.022);
-      wrist.add(knuckleGuard);
-    }
-
-    const fingers = new THREE.Mesh(fingersGeo, skinMat);
-    fingers.position.set(0, -0.098, -0.004);
-    wrist.add(fingers);
+    const thumb = new THREE.Mesh(thumbGeo, bodyWhiteMat);
+    thumb.position.set(-side * 0.024, -0.02, -0.014);
+    thumb.rotation.z = side * 0.42;
+    wrist.add(thumb);
 
     return { shoulder, elbow, wrist };
   };
 
-  const leftArm = buildExplorerArm(-1);
-  const rightArm = buildExplorerArm(1);
+  const leftArm = buildStickmanArm(-1);
+  const rightArm = buildStickmanArm(1);
 
-  // ── ARTICULATED 3-JOINT LEGS (HIP -> CARGO THIGH -> KNEE PAD -> SHIN -> ANKLE -> LEATHER HIKING BOOT) ──
-  const thighGeo = trackGeo(new THREE.CapsuleGeometry(0.088, 0.28, 6, 10));
-  const cargoPocketGeo = trackGeo(new THREE.BoxGeometry(0.04, 0.15, 0.12));
-  const kneePadGeo = trackGeo(new THREE.SphereGeometry(0.072, 10, 8));
-  const shinGeo = trackGeo(new THREE.CapsuleGeometry(0.068, 0.29, 6, 10));
-  const bootShaftGeo = trackGeo(new THREE.CylinderGeometry(0.074, 0.068, 0.14, 10));
-  const bootFootGeo = trackGeo(new THREE.BoxGeometry(0.118, 0.095, 0.25));
-  const bootToeGeo = trackGeo(new THREE.SphereGeometry(0.058, 10, 8));
-  const bootSoleGeo = trackGeo(new THREE.BoxGeometry(0.126, 0.038, 0.27));
+  // ── SLENDER ARTICULATED WHITE STICKMAN LEGS (Hip 0.87m, Knee 0.47m, Ankle 0.07m, Sole 0.00m) ──
+  const hipJointGeo = trackGeo(new THREE.SphereGeometry(0.044, 10, 8));
+  const thighGeo = trackGeo(new THREE.CapsuleGeometry(0.039, 0.31, 6, 10));
+  const kneeJointGeo = trackGeo(new THREE.SphereGeometry(0.036, 10, 8));
+  const shinGeo = trackGeo(new THREE.CapsuleGeometry(0.032, 0.32, 6, 10));
+  const ankleSockGeo = trackGeo(new THREE.CylinderGeometry(0.035, 0.034, 0.048, 10));
+  const shoeUpperGeo = trackGeo(new THREE.CapsuleGeometry(0.04, 0.14, 6, 10));
+  const shoeSoleGeo = trackGeo(new THREE.BoxGeometry(0.088, 0.024, 0.22));
 
-  const buildExplorerLeg = (side: -1 | 1) => {
+  const buildStickmanLeg = (side: -1 | 1) => {
     const hip = new THREE.Group();
-    hip.position.set(side * 0.115, 0.88, 0);
+    hip.position.set(side * 0.092, 0.87, 0);
     bodyPivot.add(hip);
 
-    const thigh = new THREE.Mesh(
-      isCasualSolo ? trackGeo(new THREE.CylinderGeometry(0.098, 0.092, 0.27, 10)) : thighGeo,
-      cargoMat,
-    );
-    thigh.position.set(0, isCasualSolo ? -0.14 : -0.2, 0);
+    const hipJoint = new THREE.Mesh(hipJointGeo, jointMat);
+    hip.add(hipJoint);
+
+    const thigh = new THREE.Mesh(thighGeo, bodyWhiteMat);
+    thigh.position.set(0, -0.195, 0);
     thigh.castShadow = true;
     thigh.receiveShadow = true;
     hip.add(thigh);
 
-    if (isCasualSolo) {
-      // Bare athletic lower thigh peeking beneath navy shorts
-      const bareThigh = new THREE.Mesh(
-        trackGeo(new THREE.CapsuleGeometry(0.068, 0.14, 6, 10)),
-        skinMat,
-      );
-      bareThigh.position.set(0, -0.31, 0);
-      bareThigh.castShadow = true;
-      hip.add(bareThigh);
-    } else {
-      // Stitched outer cargo pocket
-      const pocket = new THREE.Mesh(cargoPocketGeo, cargoMat);
-      pocket.position.set(side * 0.085, -0.22, 0.01);
-      pocket.castShadow = true;
-      hip.add(pocket);
-    }
-
-    // Articulated Knee
     const knee = new THREE.Group();
-    knee.position.set(0, -0.42, 0);
+    knee.position.set(0, -0.4, 0);
     hip.add(knee);
 
-    if (!isCasualSolo) {
-      const kneePad = new THREE.Mesh(kneePadGeo, palette.boldKneePads ? accentMat : kneePadMat);
-      kneePad.scale.set(
-        palette.boldKneePads ? 1.15 : 0.95,
-        palette.boldKneePads ? 1.2 : 1.05,
-        palette.boldKneePads ? 0.88 : 0.72,
-      );
-      kneePad.position.set(0, 0.01, -0.058);
-      kneePad.castShadow = true;
-      knee.add(kneePad);
-      if (palette.boldKneePads) {
-        const kneeStrap = new THREE.Mesh(
-          trackGeo(new THREE.CylinderGeometry(0.076, 0.076, 0.06, 10)),
-          darkLeatherMat,
-        );
-        kneeStrap.position.set(0, 0.01, 0);
-        knee.add(kneeStrap);
-      }
-    }
+    const kneeJoint = new THREE.Mesh(kneeJointGeo, jointMat);
+    kneeJoint.castShadow = true;
+    knee.add(kneeJoint);
 
-    // Bare athletic calf in shorts mode, or cargo pants shin in explorer/race modes
-    const shin = new THREE.Mesh(shinGeo, isCasualSolo ? skinMat : cargoMat);
-    shin.position.set(0, -0.19, 0);
+    const shin = new THREE.Mesh(shinGeo, bodyWhiteMat);
+    shin.position.set(0, -0.195, 0);
     shin.castShadow = true;
     shin.receiveShadow = true;
     knee.add(shin);
 
-    // Articulated Ankle + Sneakers (casual solo) or Boots (explorer/race)
     const ankle = new THREE.Group();
-    ankle.position.set(0, -0.39, 0);
+    ankle.position.set(0, -0.4, 0);
     knee.add(ankle);
 
-    if (isCasualSolo) {
-      const sock = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.064, 0.062, 0.09, 10)),
-        eyeWhiteMat,
-      );
-      sock.position.set(0, 0.035, 0);
-      ankle.add(sock);
+    // Subtle colored sneaker cuff + sleek athletic shoe resting flush at y=0
+    const cuff = new THREE.Mesh(ankleSockGeo, primaryTrimMat);
+    cuff.position.set(0, 0.024, 0);
+    ankle.add(cuff);
 
-      const sneakerUpper = new THREE.Mesh(bootFootGeo, leatherMat);
-      sneakerUpper.position.set(0, -0.03, -0.045);
-      sneakerUpper.castShadow = true;
-      ankle.add(sneakerUpper);
+    const shoeUpper = new THREE.Mesh(shoeUpperGeo, leatherMat);
+    shoeUpper.rotation.x = Math.PI / 2;
+    shoeUpper.scale.set(1.06, 1.0, 0.78);
+    shoeUpper.position.set(0, -0.028, -0.044);
+    shoeUpper.castShadow = true;
+    ankle.add(shoeUpper);
 
-      const sneakerSole = new THREE.Mesh(bootSoleGeo, eyeWhiteMat);
-      sneakerSole.position.set(0, -0.072, -0.05);
-      ankle.add(sneakerSole);
-    } else {
-      const bootShaft = new THREE.Mesh(bootShaftGeo, leatherMat);
-      bootShaft.position.set(0, 0.035, 0);
-      bootShaft.castShadow = true;
-      ankle.add(bootShaft);
-
-      const bootBody = new THREE.Mesh(bootFootGeo, leatherMat);
-      bootBody.position.set(0, -0.03, -0.045);
-      bootBody.castShadow = true;
-      ankle.add(bootBody);
-
-      const bootToe = new THREE.Mesh(bootToeGeo, darkLeatherMat);
-      bootToe.scale.set(1.0, 0.78, 1.15);
-      bootToe.position.set(0, -0.032, -0.155);
-      ankle.add(bootToe);
-
-      const bootSole = new THREE.Mesh(bootSoleGeo, bootSoleMat);
-      bootSole.position.set(0, -0.072, -0.05);
-      ankle.add(bootSole);
-
-      for (let e = 0; e < 2; e++) {
-        const eyelet = new THREE.Mesh(
-          trackGeo(new THREE.BoxGeometry(0.075, 0.012, 0.014)),
-          brassMat,
-        );
-        eyelet.position.set(0, 0.025 + e * 0.035, -0.072);
-        ankle.add(eyelet);
-      }
-    }
+    const shoeSole = new THREE.Mesh(shoeSoleGeo, bodyWhiteMat);
+    shoeSole.position.set(0, -0.058, -0.046);
+    ankle.add(shoeSole);
 
     return { hip, knee, ankle };
   };
 
-  const leftLeg = buildExplorerLeg(-1);
-  const rightLeg = buildExplorerLeg(1);
+  const leftLeg = buildStickmanLeg(-1);
+  const rightLeg = buildStickmanLeg(1);
 
   // ── ALL-MODE POWER-UP VFX: JETPACK, MAGNET, SHIELD, FREEZE, NITRO, STUN ──
   const shieldMat = trackVfxMat(
@@ -1401,7 +1073,7 @@ export function createExplorerCharacter(
 
   const stunStarMat = trackVfxMat(new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
   const stunGroup = new THREE.Group();
-  stunGroup.position.set(0, 1.98, 0);
+  stunGroup.position.set(0, 1.84, 0);
   stunGroup.visible = false;
   const stunStarGeo = trackGeo(new THREE.OctahedronGeometry(0.11, 0));
   for (let s = 0; s < 3; s++) {

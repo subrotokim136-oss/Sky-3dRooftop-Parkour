@@ -39,7 +39,7 @@ export const SkinShopModal: React.FC<SkinShopModalProps> = ({
                 SKIN SHOP
               </h2>
               <p className="text-[11px] font-bold text-[#cbd5e1]">
-                Unlock runner outfits with your Coin Wallet
+                All runner outfits are free — equip anytime!
               </p>
             </div>
           </div>
@@ -65,7 +65,6 @@ export const SkinShopModal: React.FC<SkinShopModalProps> = ({
           {SKINS_DATA.map((skin) => {
             const owned = ownedSkins.includes(skin.id);
             const equipped = equippedSkin === skin.id;
-            const canAfford = walletCoins >= skin.price;
 
             return (
               <div
@@ -115,16 +114,10 @@ export const SkinShopModal: React.FC<SkinShopModalProps> = ({
                 ) : (
                   <button
                     type="button"
-                    disabled={!canAfford}
-                    onClick={() => onBuySkin(skin.id, skin.price)}
-                    className={`arcade-btn w-full py-1.5 rounded-xl border-2 border-[#0f172a] font-display text-xs font-bold tracking-wide flex items-center justify-center gap-1.5 ${
-                      canAfford
-                        ? 'cursor-pointer bg-[#facc15] hover:bg-[#fde047] text-[#0f172a]'
-                        : 'cursor-not-allowed bg-[#cbd5e1] text-[#64748b] opacity-80'
-                    }`}
+                    onClick={() => onEquipSkin(skin.id)}
+                    className="arcade-btn cursor-pointer w-full py-1.5 rounded-xl bg-[#22c55e] hover:bg-[#4ade80] text-white border-2 border-[#0f172a] font-display text-xs font-bold tracking-wide"
                   >
-                    <GoldCoinIcon className="w-4 h-4 shrink-0" />
-                    <span>BUY · {skin.price}</span>
+                    EQUIP FREE
                   </button>
                 )}
               </div>

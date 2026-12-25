@@ -4,6 +4,7 @@ import {
   type ChaserVisualTheme,
   type SoloChaseWorldDef,
 } from './soloChaseWorlds';
+import { attachStickmanFacialFeatures, attachStickmanHair } from './stickmanFace';
 import type { GamePhase, ParkourChaseState, RunnerState } from './types';
 
 export interface GoldenRelicHandle {
@@ -230,16 +231,14 @@ export function createPursuerRig(
     return m;
   };
 
-  const shirtMat = makeMat({ color: theme.shirtColor, roughness: 0.86, metalness: 0.02 });
-  const shirtTrimMat = makeMat({
-    color: new THREE.Color(theme.shirtColor).multiplyScalar(0.78),
-    roughness: 0.88,
-    metalness: 0.02,
-  });
-  const pantsMat = makeMat({ color: theme.pantsColor, roughness: 0.85, metalness: 0.03 });
-  const skinMat = makeMat({ color: theme.skinColor, roughness: 0.56, metalness: 0.02 });
-  const hairMat = makeMat({ color: theme.hairColor, roughness: 0.68, metalness: 0.05 });
-  const hatMat = makeMat({ color: theme.headgearColor, roughness: 0.8, metalness: 0.03 });
+  // Matte-white 172cm stickman body + soft silver-white rounded joints
+  const bodyWhiteMat = makeMat({ color: 0xf6f8fb, roughness: 0.42, metalness: 0.04 });
+  const jointMat = makeMat({ color: 0xdce3ec, roughness: 0.46, metalness: 0.08 });
+  const shirtMat = makeMat({ color: theme.shirtColor, roughness: 0.65, metalness: 0.04 });
+  const pantsMat = makeMat({ color: theme.pantsColor, roughness: 0.72, metalness: 0.04 });
+  const skinMat = bodyWhiteMat;
+  const hairMat = makeMat({ color: theme.hairColor, roughness: 0.66, metalness: 0.05 });
+  const hatMat = makeMat({ color: theme.headgearColor, roughness: 0.78, metalness: 0.03 });
   const hatBandMat = makeMat({
     color: new THREE.Color(theme.headgearColor).multiplyScalar(0.72),
     roughness: 0.82,
@@ -258,59 +257,76 @@ export function createPursuerRig(
 
   const root = new THREE.Group();
   const bodyPivot = new THREE.Group();
-  bodyPivot.scale.set(1.03, 1.03, 1.03);
+  // Exact 172cm (1.72m) adult human proportion (no bulky scaling)
+  bodyPivot.scale.set(1.0, 1.0, 1.0);
   root.add(bodyPivot);
 
-  // Pelvis & Casual Shorts / Pants Waist
+  // Pelvis / Waist Ball (0.88m)
   const pelvisGroup = new THREE.Group();
-  pelvisGroup.position.set(0, 0.94, 0);
+  pelvisGroup.position.set(0, 0.88, 0);
   bodyPivot.add(pelvisGroup);
 
   const pelvisMesh = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(0.37, 0.17, 0.24)),
-    pantsMat,
+    trackGeo(new THREE.CapsuleGeometry(0.068, 0.11, 6, 12)),
+    bodyWhiteMat,
   );
+  pelvisMesh.rotation.z = Math.PI / 2;
+  pelvisMesh.scale.set(1.0, 1.0, 0.78);
   pelvisMesh.castShadow = true;
-  pelvisMesh.receiveShadow = true;
   pelvisGroup.add(pelvisMesh);
 
-  // Casual Torso (Relaxed T-Shirt)
+  const waistBand = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.076, 0.074, 0.044, 12)),
+    pantsMat,
+  );
+  waistBand.scale.set(1.38, 1.0, 0.82);
+  waistBand.position.set(0, 0.04, 0);
+  pelvisGroup.add(waistBand);
+
+  // Slender Stickman Torso (0.92m -> 1.40m)
   const torsoGroup = new THREE.Group();
-  torsoGroup.position.set(0, 1.0, 0);
+  torsoGroup.position.set(0, 0.92, 0);
   bodyPivot.add(torsoGroup);
 
-  const lowerTorso = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.175, 0.155, 0.23, 12)),
-    shirtMat,
+  const spineCore = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.068, 0.058, 0.24, 12)),
+    bodyWhiteMat,
   );
-  lowerTorso.scale.set(1.16, 1.0, 0.78);
-  lowerTorso.position.set(0, 0.11, 0);
-  lowerTorso.castShadow = true;
-  lowerTorso.receiveShadow = true;
-  torsoGroup.add(lowerTorso);
+  spineCore.scale.set(1.2, 1.0, 0.84);
+  spineCore.position.set(0, 0.12, 0);
+  spineCore.castShadow = true;
+  torsoGroup.add(spineCore);
 
   const upperChest = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.215, 0.175, 0.32, 14)),
-    shirtMat,
+    trackGeo(new THREE.CapsuleGeometry(0.09, 0.15, 6, 12)),
+    bodyWhiteMat,
   );
-  upperChest.scale.set(1.2, 1.0, 0.78);
-  upperChest.position.set(0, 0.36, 0);
+  upperChest.scale.set(1.34, 1.0, 0.74);
+  upperChest.position.set(0, 0.34, 0);
   upperChest.castShadow = true;
-  upperChest.receiveShadow = true;
   torsoGroup.add(upperChest);
 
-  // Crew-neck t-shirt collar
-  const teeCollar = new THREE.Mesh(
-    trackGeo(new THREE.TorusGeometry(0.088, 0.019, 6, 14)),
-    shirtTrimMat,
+  const collarBar = new THREE.Mesh(
+    trackGeo(new THREE.CapsuleGeometry(0.036, 0.32, 5, 10)),
+    bodyWhiteMat,
   );
-  teeCollar.rotation.x = Math.PI / 2;
-  teeCollar.position.set(0, 0.515, 0);
-  torsoGroup.add(teeCollar);
+  collarBar.rotation.z = Math.PI / 2;
+  collarBar.position.set(0, 0.43, 0);
+  collarBar.castShadow = true;
+  torsoGroup.add(collarBar);
+
+  // Subtle world-colored chest sash so each chaser remains distinct
+  const chestBand = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.12, 0.1, 0.068, 12)),
+    shirtMat,
+  );
+  chestBand.scale.set(1.06, 1.0, 0.68);
+  chestBand.position.set(0, 0.355, 0);
+  torsoGroup.add(chestBand);
 
   // Brief exclamation alert shown ONLY during the 1.5s snatch shout intro
   const alertGroup = new THREE.Group();
-  alertGroup.position.set(0, 1.15, 0);
+  alertGroup.position.set(0, 1.02, 0);
   alertGroup.visible = false;
   const exBar = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.072, 0.22, 0.072)), alertRedMat);
   exBar.position.set(0, 0.12, 0);
@@ -319,68 +335,62 @@ export function createPursuerRig(
   alertGroup.add(exBar, exDot);
   torsoGroup.add(alertGroup);
 
-  // Head + Everyday Civilian Hair & Headgear
+  // Neck, White 172cm Sculpted Head, Full Face & Sculpted Hair (world crown = 1.72m!)
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 0.56, 0);
+  headGroup.position.set(0, 0.48, 0);
   torsoGroup.add(headGroup);
 
-  const neck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.06, 0.07, 0.11, 10)), skinMat);
-  neck.position.set(0, 0.04, 0);
+  const neck = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.036, 0.042, 0.11, 10)), bodyWhiteMat);
+  neck.position.set(0, 0.055, 0);
   headGroup.add(neck);
 
-  const cranium = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.136, 14, 12)), skinMat);
-  cranium.scale.set(0.94, 1.05, 0.98);
-  cranium.position.set(0, 0.2, 0);
+  const headRadius = 0.098;
+  const headCenterY = 0.21;
+  const cranium = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(headRadius, 18, 16)), bodyWhiteMat);
+  cranium.scale.set(0.95, 1.12, 1.03);
+  cranium.position.set(0, headCenterY, 0);
   cranium.castShadow = true;
   headGroup.add(cranium);
 
-  // Ears & Determined Civilian Face
-  const earGeo = trackGeo(new THREE.SphereGeometry(0.03, 8, 8));
-  for (const side of [-1, 1]) {
-    const ear = new THREE.Mesh(earGeo, skinMat);
-    ear.scale.set(0.45, 1.0, 0.7);
-    ear.position.set(side * 0.125, 0.19, 0.01);
-    headGroup.add(ear);
+  // Full sculpted face (eyes, irises, pupils, lashes, angry/determined eyebrows, nose, ears, shout mouth)
+  attachStickmanFacialFeatures(headGroup, headCenterY, bodyWhiteMat, trackGeo, makeMat, {
+    hairColor: theme.hairColor,
+    irisColor: 0x1e293b,
+    browTilt: -0.24,
+    mouthStyle: 'shout',
+    headRadius,
+  });
 
-    const eye = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.014, 8, 8)), darkMat);
-    eye.position.set(side * 0.044, 0.205, -0.128);
-    headGroup.add(eye);
+  // Full sculpted human hair peeking cleanly beneath every civilian hat
+  attachStickmanHair(headGroup, headCenterY, hairMat, trackGeo, headRadius, true);
 
-    const brow = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.046, 0.014, 0.018)), hairMat);
-    brow.position.set(side * 0.044, 0.236, -0.125);
-    brow.rotation.z = side * -0.18;
-    headGroup.add(brow);
-  }
+  // Sculpted Everyday Civilian Headgear — wrapped to fit the 172cm (r=0.098) skull snugly above eyes & brows
+  const hatScale = 0.74;
+  const hatAnchor = new THREE.Group();
+  hatAnchor.position.set(0, headCenterY + 0.015, 0);
+  hatAnchor.scale.setScalar(hatScale);
+  const hatGroup = new THREE.Group();
+  hatGroup.position.y = -0.19;
+  hatAnchor.add(hatGroup);
+  headGroup.add(hatAnchor);
 
-  // Base hair cap peeking below hat/headgear
-  const hairBase = new THREE.Mesh(
-    trackGeo(new THREE.SphereGeometry(0.141, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.56)),
-    hairMat,
-  );
-  hairBase.position.set(0, 0.212, 0.012);
-  hairBase.rotation.x = -0.18;
-  headGroup.add(hairBase);
-
-  // Sculpted Everyday Civilian Headgear
   switch (theme.headgear) {
     case 'bucket_hat': {
-      // Iconic khaki Bucket Hat matching Dam Spillway reference photo!
       const crown = new THREE.Mesh(
         trackGeo(new THREE.CylinderGeometry(0.118, 0.145, 0.125, 16)),
         hatMat,
       );
       crown.position.set(0, 0.31, 0.0);
       crown.castShadow = true;
-      headGroup.add(crown);
+      hatGroup.add(crown);
 
       const band = new THREE.Mesh(
         trackGeo(new THREE.CylinderGeometry(0.147, 0.149, 0.025, 16)),
         hatBandMat,
       );
       band.position.set(0, 0.258, 0.0);
-      headGroup.add(band);
+      hatGroup.add(band);
 
-      // Sloped downward wide brim all around the bucket hat
       const brim = new THREE.Mesh(
         trackGeo(new THREE.CylinderGeometry(0.146, 0.228, 0.072, 20, 1, true)),
         hatMat,
@@ -388,7 +398,7 @@ export function createPursuerRig(
       brim.position.set(0, 0.232, 0.0);
       brim.castShadow = true;
       hatMat.side = THREE.DoubleSide;
-      headGroup.add(brim);
+      hatGroup.add(brim);
       break;
     }
     case 'sun_hat':
@@ -400,20 +410,20 @@ export function createPursuerRig(
       );
       crown.position.set(0, 0.31, 0);
       crown.castShadow = true;
-      headGroup.add(crown);
+      hatGroup.add(crown);
       const brim = new THREE.Mesh(
         trackGeo(new THREE.CylinderGeometry(0.24, 0.25, 0.018, 18)),
         hatMat,
       );
       brim.position.set(0, 0.255, 0);
       brim.castShadow = true;
-      headGroup.add(brim);
+      hatGroup.add(brim);
       const ribbon = new THREE.Mesh(
         trackGeo(new THREE.CylinderGeometry(0.144, 0.144, 0.026, 16)),
         hatBandMat,
       );
       ribbon.position.set(0, 0.27, 0);
-      headGroup.add(ribbon);
+      hatGroup.add(ribbon);
       break;
     }
     case 'baseball_cap':
@@ -425,7 +435,7 @@ export function createPursuerRig(
         );
         dome.position.set(0, 0.225, 0.005);
         dome.castShadow = true;
-        headGroup.add(dome);
+        hatGroup.add(dome);
       } else {
         const band = new THREE.Mesh(
           trackGeo(new THREE.TorusGeometry(0.142, 0.022, 6, 16)),
@@ -433,13 +443,13 @@ export function createPursuerRig(
         );
         band.rotation.x = Math.PI / 2 - 0.1;
         band.position.set(0, 0.25, 0);
-        headGroup.add(band);
+        hatGroup.add(band);
       }
       const bill = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.21, 0.02, 0.13)), hatMat);
       bill.position.set(0, 0.25, -0.14);
       bill.rotation.x = 0.14;
       bill.castShadow = true;
-      headGroup.add(bill);
+      hatGroup.add(bill);
       break;
     }
     case 'beanie': {
@@ -449,14 +459,14 @@ export function createPursuerRig(
       );
       dome.position.set(0, 0.23, 0.008);
       dome.castShadow = true;
-      headGroup.add(dome);
+      hatGroup.add(dome);
       const cuff = new THREE.Mesh(
         trackGeo(new THREE.TorusGeometry(0.142, 0.028, 6, 16)),
         hatBandMat,
       );
       cuff.rotation.x = Math.PI / 2 - 0.1;
       cuff.position.set(0, 0.235, 0.008);
-      headGroup.add(cuff);
+      hatGroup.add(cuff);
       break;
     }
     case 'hard_hat': {
@@ -466,13 +476,13 @@ export function createPursuerRig(
       );
       shell.position.set(0, 0.23, 0);
       shell.castShadow = true;
-      headGroup.add(shell);
+      hatGroup.add(shell);
       const ridge = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.05, 0.24)), hatMat);
       ridge.position.set(0, 0.365, 0);
-      headGroup.add(ridge);
+      hatGroup.add(ridge);
       const rim = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.175, 0.18, 0.018, 16)), hatMat);
       rim.position.set(0, 0.238, -0.02);
-      headGroup.add(rim);
+      hatGroup.add(rim);
       break;
     }
     case 'bandana': {
@@ -482,22 +492,22 @@ export function createPursuerRig(
       );
       tie.rotation.x = Math.PI / 2 - 0.1;
       tie.position.set(0, 0.255, 0);
-      headGroup.add(tie);
+      hatGroup.add(tie);
       const tail = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.05, 0.11, 0.018)), hatMat);
       tail.position.set(0.03, 0.21, 0.15);
       tail.rotation.x = 0.25;
-      headGroup.add(tail);
+      hatGroup.add(tail);
       break;
     }
     case 'chef_hat': {
       const band = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.09, 14)), whiteMat);
       band.position.set(0, 0.28, 0);
-      headGroup.add(band);
+      hatGroup.add(band);
       const puff = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.16, 12, 10)), whiteMat);
       puff.position.set(0, 0.37, 0);
       puff.scale.set(1.05, 0.85, 1.05);
       puff.castShadow = true;
-      headGroup.add(puff);
+      hatGroup.add(puff);
       break;
     }
     case 'ponytail': {
@@ -505,54 +515,63 @@ export function createPursuerRig(
       pony.rotation.x = Math.PI * 0.84;
       pony.position.set(0, 0.19, 0.18);
       pony.castShadow = true;
-      headGroup.add(pony);
+      hatGroup.add(pony);
       break;
     }
     case 'short_hair':
     default: {
       const topHair = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.2, 0.06, 0.14)), hairMat);
       topHair.position.set(0, 0.31, -0.02);
-      headGroup.add(topHair);
+      hatGroup.add(topHair);
       break;
     }
   }
 
-  // Articulated 3-Joint Casual Arms (Short-Sleeve T-Shirt + Bare Forearms & Hands)
-  const shortSleeveGeo = trackGeo(new THREE.CylinderGeometry(0.072, 0.066, 0.17, 10));
-  const bareUpperGeo = trackGeo(new THREE.CapsuleGeometry(0.054, 0.13, 6, 10));
-  const forearmGeo = trackGeo(new THREE.CapsuleGeometry(0.048, 0.2, 6, 10));
-  const handGeo = trackGeo(new THREE.BoxGeometry(0.072, 0.092, 0.056));
+  // Slender Articulated White Stickman Arms (Shoulder 1.36m, length 0.59m)
+  const jointBallGeo = trackGeo(new THREE.SphereGeometry(0.036, 10, 8));
+  const upperArmGeo = trackGeo(new THREE.CapsuleGeometry(0.029, 0.21, 5, 10));
+  const forearmGeo = trackGeo(new THREE.CapsuleGeometry(0.025, 0.2, 5, 10));
+  const handPalmGeo = trackGeo(new THREE.SphereGeometry(0.036, 10, 8));
+  const wristBandGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.031, 0.04, 10));
 
   const buildCivilianArm = (side: -1 | 1) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.265, 0.46, 0);
+    shoulder.position.set(side * 0.205, 0.43, 0);
     torsoGroup.add(shoulder);
 
-    const sleeve = new THREE.Mesh(shortSleeveGeo, shirtMat);
-    sleeve.position.set(0, -0.08, 0);
-    sleeve.castShadow = true;
-    shoulder.add(sleeve);
+    const shoulderJoint = new THREE.Mesh(jointBallGeo, jointMat);
+    shoulderJoint.castShadow = true;
+    shoulder.add(shoulderJoint);
 
-    const bareUpper = new THREE.Mesh(bareUpperGeo, skinMat);
-    bareUpper.position.set(0, -0.2, 0);
-    bareUpper.castShadow = true;
-    shoulder.add(bareUpper);
+    const upperArm = new THREE.Mesh(upperArmGeo, bodyWhiteMat);
+    upperArm.position.set(0, -0.135, 0);
+    upperArm.castShadow = true;
+    shoulder.add(upperArm);
 
     const elbow = new THREE.Group();
-    elbow.position.set(0, -0.285, 0);
+    elbow.position.set(0, -0.265, 0);
     shoulder.add(elbow);
 
-    const lower = new THREE.Mesh(forearmGeo, skinMat);
-    lower.position.set(0, -0.135, 0);
+    const elbowJoint = new THREE.Mesh(jointBallGeo, jointMat);
+    elbowJoint.scale.setScalar(0.84);
+    elbow.add(elbowJoint);
+
+    const lower = new THREE.Mesh(forearmGeo, bodyWhiteMat);
+    lower.position.set(0, -0.128, 0);
     lower.castShadow = true;
     elbow.add(lower);
 
+    const wristBand = new THREE.Mesh(wristBandGeo, shirtMat);
+    wristBand.position.set(0, -0.22, 0);
+    elbow.add(wristBand);
+
     const wrist = new THREE.Group();
-    wrist.position.set(0, -0.265, 0);
+    wrist.position.set(0, -0.255, 0);
     elbow.add(wrist);
 
-    const hand = new THREE.Mesh(handGeo, skinMat);
-    hand.position.set(0, -0.045, 0);
+    const hand = new THREE.Mesh(handPalmGeo, bodyWhiteMat);
+    hand.scale.set(0.82, 1.18, 0.65);
+    hand.position.set(0, -0.032, 0);
     hand.castShadow = true;
     wrist.add(hand);
 
@@ -563,66 +582,61 @@ export function createPursuerRig(
   const rightArm = buildCivilianArm(1);
 
   const rightHandMount = new THREE.Group();
-  rightHandMount.position.set(0, -0.08, -0.05);
+  rightHandMount.position.set(0, -0.06, -0.045);
   rightArm.wrist.add(rightHandMount);
 
-  // Articulated 3-Joint Legs (Shorts + Bare Calves OR Casual Pants + Athletic Sneakers)
-  const shortsLegGeo = trackGeo(new THREE.CylinderGeometry(0.102, 0.094, 0.27, 10));
-  const pantsThighGeo = trackGeo(new THREE.CapsuleGeometry(0.092, 0.28, 6, 10));
-  const bareLowerThighGeo = trackGeo(new THREE.CapsuleGeometry(0.07, 0.14, 6, 10));
-  const shinGeo = trackGeo(new THREE.CapsuleGeometry(0.068, 0.29, 6, 10));
-  const sockGeo = trackGeo(new THREE.CylinderGeometry(0.064, 0.062, 0.085, 10));
-  const shoeGeo = trackGeo(new THREE.BoxGeometry(0.122, 0.092, 0.255));
-  const soleGeo = trackGeo(new THREE.BoxGeometry(0.128, 0.036, 0.27));
+  // Slender Articulated White Stickman Legs (Hip 0.87m, Knee 0.47m, Ankle 0.07m, Sole 0.00m)
+  const hipJointGeo = trackGeo(new THREE.SphereGeometry(0.044, 10, 8));
+  const thighGeo = trackGeo(new THREE.CapsuleGeometry(0.039, 0.31, 6, 10));
+  const kneeJointGeo = trackGeo(new THREE.SphereGeometry(0.036, 10, 8));
+  const shinGeo = trackGeo(new THREE.CapsuleGeometry(0.032, 0.32, 6, 10));
+  const ankleSockGeo = trackGeo(new THREE.CylinderGeometry(0.035, 0.034, 0.048, 10));
+  const shoeUpperGeo = trackGeo(new THREE.CapsuleGeometry(0.04, 0.14, 6, 10));
+  const soleGeo = trackGeo(new THREE.BoxGeometry(0.088, 0.024, 0.22));
 
   const buildCivilianLeg = (side: -1 | 1) => {
     const hip = new THREE.Group();
-    hip.position.set(side * 0.12, 0.88, 0);
+    hip.position.set(side * 0.092, 0.87, 0);
     bodyPivot.add(hip);
 
-    if (theme.wearsShorts) {
-      const shortLeg = new THREE.Mesh(shortsLegGeo, pantsMat);
-      shortLeg.position.set(0, -0.14, 0);
-      shortLeg.castShadow = true;
-      hip.add(shortLeg);
+    const hipJoint = new THREE.Mesh(hipJointGeo, jointMat);
+    hip.add(hipJoint);
 
-      const bareThigh = new THREE.Mesh(bareLowerThighGeo, skinMat);
-      bareThigh.position.set(0, -0.31, 0);
-      bareThigh.castShadow = true;
-      hip.add(bareThigh);
-    } else {
-      const thigh = new THREE.Mesh(pantsThighGeo, pantsMat);
-      thigh.position.set(0, -0.2, 0);
-      thigh.castShadow = true;
-      hip.add(thigh);
-    }
+    const thigh = new THREE.Mesh(thighGeo, bodyWhiteMat);
+    thigh.position.set(0, -0.195, 0);
+    thigh.castShadow = true;
+    hip.add(thigh);
 
     const knee = new THREE.Group();
-    knee.position.set(0, -0.42, 0);
+    knee.position.set(0, -0.4, 0);
     hip.add(knee);
 
-    const shin = new THREE.Mesh(shinGeo, theme.wearsShorts ? skinMat : pantsMat);
-    shin.position.set(0, -0.19, 0);
+    const kneeJoint = new THREE.Mesh(kneeJointGeo, jointMat);
+    kneeJoint.castShadow = true;
+    knee.add(kneeJoint);
+
+    const shin = new THREE.Mesh(shinGeo, bodyWhiteMat);
+    shin.position.set(0, -0.195, 0);
     shin.castShadow = true;
     knee.add(shin);
 
     const ankle = new THREE.Group();
-    ankle.position.set(0, -0.39, 0);
+    ankle.position.set(0, -0.4, 0);
     knee.add(ankle);
 
-    if (theme.wearsShorts) {
-      const sock = new THREE.Mesh(sockGeo, whiteMat);
-      sock.position.set(0, 0.032, 0);
-      ankle.add(sock);
-    }
+    const sock = new THREE.Mesh(ankleSockGeo, shirtMat);
+    sock.position.set(0, 0.024, 0);
+    ankle.add(sock);
 
-    const shoe = new THREE.Mesh(shoeGeo, shoeMat);
-    shoe.position.set(0, -0.028, -0.048);
+    const shoe = new THREE.Mesh(shoeUpperGeo, shoeMat);
+    shoe.rotation.x = Math.PI / 2;
+    shoe.scale.set(1.06, 1.0, 0.78);
+    shoe.position.set(0, -0.028, -0.044);
     shoe.castShadow = true;
     ankle.add(shoe);
 
-    const sole = new THREE.Mesh(soleGeo, whiteMat);
-    sole.position.set(0, -0.068, -0.05);
+    const sole = new THREE.Mesh(soleGeo, bodyWhiteMat);
+    sole.position.set(0, -0.058, -0.046);
     ankle.add(sole);
 
     return { hip, knee, ankle };

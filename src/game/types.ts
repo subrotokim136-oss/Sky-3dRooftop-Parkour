@@ -30,14 +30,23 @@ export type BlockerVisualStyle =
   | 'crate_stack'
   | 'neon_pylon'
   | 'crystal_spire'
-  | 'totem_drum';
+  | 'totem_drum'
+  | 'hay_bale'
+  | 'ice_cube'
+  | 'cactus_pod'
+  | 'lava_rock'
+  | 'lantern_post';
 
 export type OverheadVisualStyle =
   | 'hazard_pipe'
   | 'laser_gate'
   | 'billboard_arch'
   | 'timber_beam'
-  | 'neon_tube';
+  | 'neon_tube'
+  | 'vine_arch'
+  | 'candy_bar'
+  | 'ice_bridge'
+  | 'torii_beam';
 
 export type ObstacleVisualStyle = BlockerVisualStyle | OverheadVisualStyle;
 

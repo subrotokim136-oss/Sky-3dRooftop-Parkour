@@ -26,6 +26,11 @@ const BLOCKER_STYLES: BlockerVisualStyle[] = [
   'neon_pylon',
   'crystal_spire',
   'totem_drum',
+  'hay_bale',
+  'ice_cube',
+  'cactus_pod',
+  'lava_rock',
+  'lantern_post',
 ];
 
 const OVERHEAD_STYLES: OverheadVisualStyle[] = [
@@ -34,6 +39,10 @@ const OVERHEAD_STYLES: OverheadVisualStyle[] = [
   'timber_beam',
   'laser_gate',
   'neon_tube',
+  'vine_arch',
+  'candy_bar',
+  'ice_bridge',
+  'torii_beam',
 ];
 
 const BLOCKER_LABELS: Record<BlockerVisualStyle, string> = {
@@ -43,6 +52,11 @@ const BLOCKER_LABELS: Record<BlockerVisualStyle, string> = {
   neon_pylon: 'Cyber Pylons',
   crystal_spire: 'Crystal Spires',
   totem_drum: 'Totem Drums',
+  hay_bale: 'Hay Bales',
+  ice_cube: 'Glacier Cubes',
+  cactus_pod: 'Canyon Cacti',
+  lava_rock: 'Lava Rocks',
+  lantern_post: 'Shrine Lanterns',
 };
 
 const OVERHEAD_LABELS: Record<OverheadVisualStyle, string> = {
@@ -51,6 +65,10 @@ const OVERHEAD_LABELS: Record<OverheadVisualStyle, string> = {
   timber_beam: 'Timber Beams',
   laser_gate: 'Laser Gates',
   neon_tube: 'Neon Arches',
+  vine_arch: 'Vine Arches',
+  candy_bar: 'Candy Bars',
+  ice_bridge: 'Ice Arches',
+  torii_beam: 'Torii Beams',
 };
 
 export interface StageObstacleProfile {
@@ -73,7 +91,7 @@ export function getStageObstacleStyles(
   const s = Math.max(1, Math.floor(stageNum));
   const blockerIdx = ((w - 1) * 2 + (s - 1)) % BLOCKER_STYLES.length;
   const secondaryIdx = (blockerIdx + 2 + (s % 3)) % BLOCKER_STYLES.length;
-  const overheadIdx = ((w - 1) * 3 + (s - 1)) % OVERHEAD_STYLES.length;
+  const overheadIdx = ((w - 1) * 4 + (s - 1)) % OVERHEAD_STYLES.length;
   const blockerStyle = BLOCKER_STYLES[blockerIdx];
   const secondaryBlockerStyle = BLOCKER_STYLES[secondaryIdx];
   const overheadStyle = OVERHEAD_STYLES[overheadIdx];
@@ -177,46 +195,112 @@ function getBlueprintForWorld(
   stageNum = 1,
   isSoloParkour = false,
 ): BlueprintSegment[] {
-  const variant = ((worldId - 1) * 7 + (stageNum - 1)) % 6;
+  const variant = ((worldId - 1) * 5 + (stageNum - 1)) % 8;
 
-  // 3x Longer Marathon Race Blueprint (~1,540m, ~45-60s) for 4-Player Championship Race!
+  // 8 distinct Marathon Race Blueprints (~1,500m) with unique corner rhythms, S-bends & bridge counts.
   // Strictly monotonic -Z progress (yaw alternates in {0, -PI/2, +PI/2}) guaranteeing ZERO self-intersection.
   if (!isSoloParkour) {
     const mirror = variant % 2 === 1;
     const turnA: SegmentType = mirror ? 'corner_left' : 'corner_right';
     const turnB: SegmentType = mirror ? 'corner_right' : 'corner_left';
-    const shiftSign = mirror ? -1 : 1;
+    const sgn = mirror ? -1 : 1;
+    const pattern = Math.floor(variant / 2); // 0..3 x 2 mirror orientations = 8 distinct shapes!
 
+    if (pattern === 0) {
+      // Classic Balanced Skyline Loop
+      return [
+        { type: 'straight', length: 118 },
+        { type: turnA, length: CORNER_SIZE },
+        { type: 'straight', length: 92 },
+        { type: 's_bend', length: 82, sBendShift: 15.0 * sgn },
+        { type: turnB, length: CORNER_SIZE },
+        { type: 'bridge', length: 64 },
+        { type: 'straight', length: 102 },
+        { type: turnB, length: CORNER_SIZE },
+        { type: 'straight', length: 92 },
+        { type: turnA, length: CORNER_SIZE },
+        { type: 's_bend', length: 86, sBendShift: -15.5 * sgn },
+        { type: 'straight', length: 120 },
+        { type: 'bridge', length: 68 },
+        { type: turnA, length: CORNER_SIZE },
+        { type: 'straight', length: 90 },
+        { type: turnB, length: CORNER_SIZE },
+        { type: 's_bend', length: 84, sBendShift: 14.5 * sgn },
+        { type: 'straight', length: 108 },
+        { type: 'bridge', length: 64 },
+        { type: 'straight', length: 146 },
+        { type: 'finish', length: 36 },
+      ];
+    }
+    if (pattern === 1) {
+      // Twin-Bridge Canyon Express (sweeping bridges & early S-curve)
+      return [
+        { type: 'straight', length: 104 },
+        { type: 's_bend', length: 84, sBendShift: 14.0 * sgn },
+        { type: 'bridge', length: 78 },
+        { type: turnA, length: CORNER_SIZE },
+        { type: 'straight', length: 96 },
+        { type: turnB, length: CORNER_SIZE },
+        { type: 'bridge', length: 74 },
+        { type: 'straight', length: 116 },
+        { type: turnB, length: CORNER_SIZE },
+        { type: 's_bend', length: 86, sBendShift: -15.0 * sgn },
+        { type: turnA, length: CORNER_SIZE },
+        { type: 'straight', length: 112 },
+        { type: 'bridge', length: 72 },
+        { type: turnA, length: CORNER_SIZE },
+        { type: 'straight', length: 88 },
+        { type: turnB, length: CORNER_SIZE },
+        { type: 'straight', length: 142 },
+        { type: 'finish', length: 36 },
+      ];
+    }
+    if (pattern === 2) {
+      // Switchback Zigzag Skyway (brisk alternating turns & open corner vistas)
+      return [
+        { type: 'straight', length: 96 },
+        { type: turnA, length: CORNER_SIZE },
+        { type: 'straight', length: 72 },
+        { type: turnB, length: CORNER_SIZE },
+        { type: 'straight', length: 82 },
+        { type: turnB, length: CORNER_SIZE },
+        { type: 'bridge', length: 62 },
+        { type: turnA, length: CORNER_SIZE },
+        { type: 's_bend', length: 88, sBendShift: 16.0 * sgn },
+        { type: turnA, length: CORNER_SIZE },
+        { type: 'straight', length: 76 },
+        { type: turnB, length: CORNER_SIZE },
+        { type: 'straight', length: 118 },
+        { type: 'bridge', length: 66 },
+        { type: 's_bend', length: 82, sBendShift: -14.0 * sgn },
+        { type: turnB, length: CORNER_SIZE },
+        { type: 'straight', length: 74 },
+        { type: turnA, length: CORNER_SIZE },
+        { type: 'straight', length: 138 },
+        { type: 'finish', length: 36 },
+      ];
+    }
+    // Pattern 3: Grand Straightaway & Sweeping S-Curve Run
     return [
-      // Act 1: Wide Starting Straightaway Sprint
-      { type: 'straight', length: 118 },
-      // Act 2: Mid-Race Winding 90-Degree Turns & S-Curves
+      { type: 'straight', length: 144 },
+      { type: 'bridge', length: 70 },
+      { type: 's_bend', length: 90, sBendShift: 15.5 * sgn },
       { type: turnA, length: CORNER_SIZE },
-      { type: 'straight', length: 92 },
-      { type: 's_bend', length: 82, sBendShift: 15.0 * shiftSign },
-      { type: turnB, length: CORNER_SIZE },
-      { type: 'bridge', length: 64 },
-      { type: 'straight', length: 102 },
-      { type: turnB, length: CORNER_SIZE },
-      { type: 'straight', length: 92 },
-      { type: turnA, length: CORNER_SIZE },
-      { type: 's_bend', length: 86, sBendShift: -15.5 * shiftSign },
-      // Act 3: High-Speed Ramp & Gap Gauntlet
-      { type: 'straight', length: 120 },
-      { type: 'bridge', length: 68 },
-      { type: turnA, length: CORNER_SIZE },
-      { type: 'straight', length: 90 },
-      { type: turnB, length: CORNER_SIZE },
-      { type: 's_bend', length: 84, sBendShift: 14.5 * shiftSign },
       { type: 'straight', length: 108 },
-      { type: 'bridge', length: 64 },
-      // Act 4: Wide Final Straightaway Sprint to Checkered Finish Arch
-      { type: 'straight', length: 146 },
+      { type: turnB, length: CORNER_SIZE },
+      { type: 'straight', length: 122 },
+      { type: 's_bend', length: 86, sBendShift: -16.0 * sgn },
+      { type: 'bridge', length: 74 },
+      { type: turnB, length: CORNER_SIZE },
+      { type: 'straight', length: 96 },
+      { type: turnA, length: CORNER_SIZE },
+      { type: 's_bend', length: 84, sBendShift: 14.5 * sgn },
+      { type: 'straight', length: 152 },
       { type: 'finish', length: 36 },
     ];
   }
 
-  // Agile Solo Parkour Challenge layouts (~560m) with unique stage-level choreography
+  // 8 distinct Agile Solo Parkour Challenge layouts (~550m) with unique corner & S-bend rhythms
   if (variant === 0) {
     return [
       { type: 'straight', length: 62 },
@@ -302,19 +386,57 @@ function getBlueprintForWorld(
       { type: 'finish', length: 30 },
     ];
   }
+  if (variant === 5) {
+    // Triple-Bridge Sky Run
+    return [
+      { type: 'straight', length: 60 },
+      { type: 'bridge', length: 40 },
+      { type: 'corner_left', length: CORNER_SIZE },
+      { type: 'straight', length: 52 },
+      { type: 'bridge', length: 38 },
+      { type: 'corner_right', length: CORNER_SIZE },
+      { type: 's_bend', length: 56, sBendShift: 11.5 },
+      { type: 'corner_right', length: CORNER_SIZE },
+      { type: 'bridge', length: 40 },
+      { type: 'corner_left', length: CORNER_SIZE },
+      { type: 'straight', length: 62 },
+      { type: 'finish', length: 30 },
+    ];
+  }
+  if (variant === 6) {
+    // Twin Sweeping S-Bend Canyon
+    return [
+      { type: 'straight', length: 68 },
+      { type: 's_bend', length: 62, sBendShift: 13.0 },
+      { type: 'bridge', length: 36 },
+      { type: 's_bend', length: 62, sBendShift: -13.0 },
+      { type: 'corner_left', length: CORNER_SIZE },
+      { type: 'straight', length: 54 },
+      { type: 'corner_right', length: CORNER_SIZE },
+      { type: 'bridge', length: 38 },
+      { type: 'straight', length: 60 },
+      { type: 'corner_right', length: CORNER_SIZE },
+      { type: 'straight', length: 50 },
+      { type: 'corner_left', length: CORNER_SIZE },
+      { type: 'straight', length: 64 },
+      { type: 'finish', length: 30 },
+    ];
+  }
+  // Variant 7: Quick-Turn Rooftop Slalom
   return [
     { type: 'straight', length: 64 },
+    { type: 'corner_right', length: CORNER_SIZE },
+    { type: 'straight', length: 46 },
     { type: 'corner_left', length: CORNER_SIZE },
-    { type: 'straight', length: 54 },
-    { type: 's_bend', length: 58, sBendShift: -12.0 },
-    { type: 'corner_right', length: CORNER_SIZE },
-    { type: 'bridge', length: 38 },
-    { type: 'straight', length: 58 },
-    { type: 'corner_right', length: CORNER_SIZE },
-    { type: 's_bend', length: 56, sBendShift: 11.5 },
+    { type: 's_bend', length: 56, sBendShift: -11.5 },
     { type: 'bridge', length: 36 },
     { type: 'corner_left', length: CORNER_SIZE },
-    { type: 'straight', length: 62 },
+    { type: 'straight', length: 48 },
+    { type: 'corner_right', length: CORNER_SIZE },
+    { type: 'straight', length: 58 },
+    { type: 'bridge', length: 38 },
+    { type: 's_bend', length: 56, sBendShift: 11.5 },
+    { type: 'straight', length: 60 },
     { type: 'finish', length: 30 },
   ];
 }
@@ -553,8 +675,8 @@ export function buildWorldTrack(
         const gapStart = 33 + offsetShift;
         obstacles.push(
           { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: 23 + offsetShift, length: 1.6, lanes: singleLanes, visualStyle: oStyle },
-          { id: 's0-gap-1', segmentIndex: 0, kind: 'gap', localS: gapStart, length: 5.4, lanes: singleLanes },
-          { id: 's0-blk-1', segmentIndex: 0, kind: 'ac_unit', localS: Math.min(seg0.length - 10.5, gapStart + 12.5), length: 2.2, lanes: [laneA, 0], visualStyle: bStyle },
+          { id: 's0-gap-1', segmentIndex: 0, kind: 'gap', localS: gapStart, length: 4.6, lanes: singleLanes },
+          { id: 's0-blk-1', segmentIndex: 0, kind: 'ac_unit', localS: Math.min(seg0.length - 10.5, gapStart + 12.5), length: 2.2, lanes: [laneA], visualStyle: bStyle },
         );
         addCoinLine(0, 8, 27, 2.6, 0, () => 0.5);
         addCoinLine(0, gapStart - 1.5, gapStart + 8.5, 2.5, 0, (t) => 0.9 + Math.sin(t * Math.PI) * 1.4);
@@ -565,8 +687,8 @@ export function buildWorldTrack(
         obstacles.push(
           { id: 's0-blk-1', segmentIndex: 0, kind: 'ac_unit', localS: 21.5, length: 2.2, lanes: [0], visualStyle: bStyle },
           { id: 's0-ramp-1', segmentIndex: 0, kind: 'ramp', localS: 28, length: 5.0, lanes: [rampLane, 0], boostSpeed: 26.2 },
-          { id: 's0-gap-1', segmentIndex: 0, kind: 'gap', localS: 35.5, length: 6.4, lanes: singleLanes },
-          { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: 51, length: 1.6, lanes: singleLanes, visualStyle: oStyle },
+          { id: 's0-gap-1', segmentIndex: 0, kind: 'gap', localS: 35.5, length: 5.2, lanes: singleLanes },
+          { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: Math.min(51, s0EndLimit - 1.6), length: 1.6, lanes: singleLanes, visualStyle: oStyle },
         );
         addCoinLine(0, 8, 25, 2.6, rampLane);
         addCoinLine(0, 28, 44, 2.6, rampLane, (t) => 0.9 + Math.sin(t * Math.PI) * 1.65);
@@ -579,7 +701,7 @@ export function buildWorldTrack(
           { id: 's0-blk-1', segmentIndex: 0, kind: 'ac_unit', localS: 23, length: 2.2, lanes: [l1], visualStyle: bStyle },
           { id: 's0-blk-2', segmentIndex: 0, kind: 'ac_unit', localS: 32, length: 2.2, lanes: [0], visualStyle: bStyle },
           { id: 's0-blk-3', segmentIndex: 0, kind: 'ac_unit', localS: 41, length: 2.2, lanes: [l2], visualStyle: bStyle },
-          { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: 51, length: 1.6, lanes: singleLanes, visualStyle: oStyle },
+          { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: Math.min(51, s0EndLimit - 1.6), length: 1.6, lanes: singleLanes, visualStyle: oStyle },
         );
         addCoinLine(0, 8, 26, 2.6, l2);
         addCoinLine(0, 29, 38, 2.6, l1);
@@ -797,7 +919,7 @@ export function buildWorldTrack(
       const ac2S = gapS + 23.5;
       obstacles.push(
         { id: `s${i}-ramp-1`, segmentIndex: i, kind: 'ramp', localS: rampS, length: 5.0, lanes: [0], boostSpeed: 26.5 },
-        { id: `s${i}-gap-1`, segmentIndex: i, kind: 'gap', localS: gapS, length: 7.0, lanes: singleLanes },
+        { id: `s${i}-gap-1`, segmentIndex: i, kind: 'gap', localS: gapS, length: 5.6, lanes: singleLanes },
         { id: `s${i}-ac-1`, segmentIndex: i, kind: 'ac_unit', localS: ac1S, length: 2.2, lanes: [laneA], visualStyle: bStyle },
       );
       if (ac2S + 2.2 <= cornerPipeEndLimit) {
@@ -833,7 +955,7 @@ export function buildWorldTrack(
       const ac1S = gapS + 14.5;
       const ac2S = Math.min(gapS + 24.5, cornerPipeEndLimit - 2.2);
       obstacles.push(
-        { id: `s${i}-gap-1`, segmentIndex: i, kind: 'gap', localS: gapS, length: 5.5, lanes: singleLanes },
+        { id: `s${i}-gap-1`, segmentIndex: i, kind: 'gap', localS: gapS, length: 4.6, lanes: singleLanes },
         { id: `s${i}-ac-1`, segmentIndex: i, kind: 'ac_unit', localS: ac1S, length: 2.2, lanes: [0], visualStyle: bStyle },
         { id: `s${i}-ac-2`, segmentIndex: i, kind: 'ac_unit', localS: ac2S, length: 2.2, lanes: gate, visualStyle: bStyle },
       );
@@ -847,7 +969,7 @@ export function buildWorldTrack(
       const pipeS = Math.min(gapS + 18, cornerPipeEndLimit - 1.6);
       obstacles.push(
         { id: `s${i}-ramp-1`, segmentIndex: i, kind: 'ramp', localS: rampS, length: 5.0, lanes: [0], boostSpeed: 26.0 },
-        { id: `s${i}-gap-1`, segmentIndex: i, kind: 'gap', localS: gapS, length: 7.0, lanes: singleLanes },
+        { id: `s${i}-gap-1`, segmentIndex: i, kind: 'gap', localS: gapS, length: 5.6, lanes: singleLanes },
         { id: `s${i}-pipe-1`, segmentIndex: i, kind: 'pipe', localS: pipeS, length: 1.6, lanes: singleLanes, visualStyle: oStyle },
       );
       addMysteryRow(i, pipeS - 5.5, singleLanes);
@@ -890,8 +1012,8 @@ export function buildWorldTrack(
       const gapS = b1S + 10;
       const b2S = gapS + 13.0;
       obstacles.push(
-        { id: `s${i}-blk-1`, segmentIndex: i, kind: 'ac_unit', localS: b1S, length: 2.2, lanes: [sideA, 0], visualStyle: bStyle },
-        { id: `s${i}-gap-1`, segmentIndex: i, kind: 'gap', localS: gapS, length: 5.5, lanes: singleLanes },
+        { id: `s${i}-blk-1`, segmentIndex: i, kind: 'ac_unit', localS: b1S, length: 2.2, lanes: [sideA], visualStyle: bStyle },
+        { id: `s${i}-gap-1`, segmentIndex: i, kind: 'gap', localS: gapS, length: 4.8, lanes: singleLanes },
         { id: `s${i}-blk-2`, segmentIndex: i, kind: 'ac_unit', localS: Math.min(b2S, cornerPipeEndLimit - 2.2), length: 2.2, lanes: [sideB], visualStyle: bStyle },
       );
       const rampS = b2S + 7.5;
@@ -916,11 +1038,11 @@ export function buildWorldTrack(
       const l2: LaneIndex = (l1 * -1) as LaneIndex;
       const b1S = Math.max(minEntryS, 12);
       const pipeS = b1S + 9;
-      const gapS = Math.min(pipeS + 10.5, cornerGapEndLimit - 5.6);
+      const gapS = Math.min(pipeS + 10.5, cornerGapEndLimit - 5.2);
       obstacles.push(
         { id: `s${i}-blk-1`, segmentIndex: i, kind: 'ac_unit', localS: b1S, length: 2.2, lanes: [l1], visualStyle: bStyle },
         { id: `s${i}-pipe-1`, segmentIndex: i, kind: 'pipe', localS: pipeS, length: 1.6, lanes: singleLanes, visualStyle: oStyle },
-        { id: `s${i}-gap-1`, segmentIndex: i, kind: 'gap', localS: gapS, length: 5.6, lanes: singleLanes },
+        { id: `s${i}-gap-1`, segmentIndex: i, kind: 'gap', localS: gapS, length: 4.8, lanes: singleLanes },
       );
       const b3S = gapS + 13.0;
       if (b3S + 2.2 <= cornerPipeEndLimit) {
@@ -930,7 +1052,7 @@ export function buildWorldTrack(
           kind: 'ac_unit',
           localS: b3S,
           length: 2.2,
-          lanes: [l2, 0],
+          lanes: [l2],
           visualStyle: bStyle,
         });
       }
@@ -946,7 +1068,7 @@ export function buildWorldTrack(
       const mLaneB: LaneIndex = i % 2 === 0 ? 1 : -1;
       obstacles.push(
         { id: `s${i}-m-ramp`, segmentIndex: i, kind: 'ramp', localS: 61, length: 5.4, lanes: [-1, 0, 1], boostSpeed: 27.5 },
-        { id: `s${i}-m-gap`, segmentIndex: i, kind: 'gap', localS: 70.5, length: 6.8, lanes: [-2, -1, 0, 1, 2] },
+        { id: `s${i}-m-gap`, segmentIndex: i, kind: 'gap', localS: 70.5, length: 5.6, lanes: [-2, -1, 0, 1, 2] },
       );
       addMysteryRow(i, 57, [-2, 0, 2]);
       addCoinLine(i, 61, 80.5, 2.8, 0, (t) => 0.95 + Math.sin(t * Math.PI) * 1.65);

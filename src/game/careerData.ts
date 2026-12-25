@@ -106,11 +106,9 @@ export function careerStageToGlobalIndex(worldId: number, stageNum: number): num
   return (Math.max(1, worldId) - 1) * CAREER_STAGES_PER_WORLD + Math.max(1, stageNum);
 }
 
-/** Progressive coin unlock pricing: World 1 is free, World 2 = 500, World 3 = 1,000, +500 per world. */
-export function getCareerWorldUnlockCost(worldId: number): number {
-  const clamped = Math.max(1, Math.min(CAREER_TOTAL_WORLDS, Math.floor(worldId)));
-  if (clamped <= 1) return 0;
-  return (clamped - 1) * 500;
+/** Parkour Challenge worlds are completely free (0 coins required). */
+export function getCareerWorldUnlockCost(_worldId: number): number {
+  return 0;
 }
 
 /** Maps worldId (1..100) -> highest unlocked stage inside that world (1..10). */

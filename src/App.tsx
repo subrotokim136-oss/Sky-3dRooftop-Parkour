@@ -18,6 +18,7 @@ import { WorldTourModal } from './components/WorldTourModal';
 import {
   CAREER_STAGES_PER_WORLD,
   CAREER_TOTAL_STAGES,
+  CAREER_TOTAL_WORLDS,
   CAREER_WORLDS_100,
   type CareerWorldStagesMap,
   careerStageToGlobalIndex,
@@ -31,7 +32,13 @@ import {
   recordChampionshipRoundResult,
 } from './game/championshipScoring';
 import { ParkourGameEngine } from './game/gameEngine';
-import { getSkinById } from './game/skinsData';
+import {
+  CHAMPIONSHIP_UNLOCK_COST,
+  WORLD_TOUR_UNLOCK_COST,
+  isPreviewUnlockAllActive,
+  tryUnlockModeWithCoins,
+} from './game/previewAccess';
+import { SKINS_DATA, getSkinById } from './game/skinsData';
 import {
   runStartupLoadPipeline,
   type StartupLoadSnapshot,
@@ -61,6 +68,8 @@ const STORAGE_BEST_ENDLESS_SCORE = 'sunlit_dash_best_endless_score';
 const STORAGE_DAILY_SPIN_DATE = 'sunlit_dash_daily_spin_date';
 const STORAGE_DAILY_SPIN_REWARD = 'sunlit_dash_daily_spin_reward';
 const STORAGE_ONSCREEN_BUTTONS = 'sunlit_dash_onscreen_buttons';
+const STORAGE_WT_MODE_UNLOCKED = 'sunlit_dash_wt_mode_unlocked';
+const STORAGE_CHAMP_MODE_UNLOCKED = 'sunlit_dash_champ_mode_unlocked';
 
 type ActiveModal =
   | 'none'
@@ -225,6 +234,20 @@ export default function App() {
   const [unlockedWorldTourCity, setUnlockedWorldTourCity] = useState<number>(() =>
     Math.max(1, Math.min(50, Math.floor(readStoredNumber(STORAGE_WT_UNLOCKED_CITY, 1)))),
   );
+  const [worldTourModeUnlocked, setWorldTourModeUnlocked] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(STORAGE_WT_MODE_UNLOCKED) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [championshipModeUnlocked, setChampionshipModeUnlocked] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(STORAGE_CHAMP_MODE_UNLOCKED) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [worldTourStars, setWorldTourStars] = useState<Record<number, number>>(() =>
     readStoredJson<Record<number, number>>(STORAGE_WT_STARS, {}),
   );
@@ -306,6 +329,29 @@ export default function App() {
     () => Math.max(0, countTotalUnlockedCareerStages(careerUnlockedStage, careerWorldStages) - 1),
     [careerUnlockedStage, careerWorldStages],
   );
+
+  const previewUnlockAll = useMemo(() => isPreviewUnlockAllActive(), []);
+
+  const isWorldTourUnlocked = previewUnlockAll || worldTourModeUnlocked;
+  const isChampionshipUnlocked = previewUnlockAll || championshipModeUnlocked;
+
+  const effectiveUnlockedWorldTourCity = previewUnlockAll ? 50 : unlockedWorldTourCity;
+  const effectiveCareerUnlockedStage = previewUnlockAll
+    ? CAREER_TOTAL_STAGES
+    : careerUnlockedStage;
+  const effectiveCareerWorldStages = useMemo<CareerWorldStagesMap>(() => {
+    const next: CareerWorldStagesMap = { ...careerWorldStages };
+    for (let w = 1; w <= CAREER_TOTAL_WORLDS; w++) {
+      next[w] = Math.max(1, next[w] ?? 0);
+    }
+    return next;
+  }, [careerWorldStages]);
+  const effectiveCareerUnlockedWorld = CAREER_TOTAL_WORLDS;
+  const effectiveCareerClearedStages = previewUnlockAll
+    ? CAREER_TOTAL_STAGES
+    : careerClearedStages;
+  // All skins are free (0 coins required)
+  const effectiveOwnedSkins = useMemo(() => SKINS_DATA.map((s) => s.id), []);
 
   const championshipModalOverall = useMemo(
     () => computeChampionshipOverallStandings(championshipTournament),
@@ -654,6 +700,9 @@ export default function App() {
     (worldId: number) => {
       const entry = CAREER_WORLDS_100[worldId - 1];
       const worldName = entry?.name ?? `World ${worldId}`;
+      if (previewUnlockAll) {
+        return { ok: true, worldName, cost: 0 };
+      }
       const result = tryUnlockCareerWorldWithCoins(
         walletCoins,
         worldId,
@@ -678,7 +727,7 @@ export default function App() {
         cost: result.cost,
       };
     },
-    [walletCoins, careerUnlockedStage, careerWorldStages],
+    [previewUnlockAll, walletCoins, careerUnlockedStage, careerWorldStages],
   );
 
   const handleBuySkin = useCallback(
@@ -702,6 +751,46 @@ export default function App() {
     writeStored(STORAGE_EQUIPPED_SKIN, skinId);
     engineRef.current?.setPlayerSkin(skinId);
   }, []);
+
+  const handleUnlockWorldTour = useCallback(() => {
+    const res = tryUnlockModeWithCoins(
+      walletCoins,
+      isWorldTourUnlocked,
+      WORLD_TOUR_UNLOCK_COST,
+    );
+    if (res.ok) {
+      setWalletCoins(res.newWalletCoins);
+      setWorldTourModeUnlocked(true);
+      writeStored(STORAGE_WALLET_COINS, String(res.newWalletCoins));
+      writeStored(STORAGE_WT_MODE_UNLOCKED, '1');
+      engineRef.current?.playWorldUnlock();
+      return { ok: true };
+    }
+    if (res.reason === 'insufficient_coins') {
+      engineRef.current?.playErrorBuzz();
+    }
+    return { ok: false, neededCoins: res.neededCoins };
+  }, [walletCoins, isWorldTourUnlocked]);
+
+  const handleUnlockChampionship = useCallback(() => {
+    const res = tryUnlockModeWithCoins(
+      walletCoins,
+      isChampionshipUnlocked,
+      CHAMPIONSHIP_UNLOCK_COST,
+    );
+    if (res.ok) {
+      setWalletCoins(res.newWalletCoins);
+      setChampionshipModeUnlocked(true);
+      writeStored(STORAGE_WALLET_COINS, String(res.newWalletCoins));
+      writeStored(STORAGE_CHAMP_MODE_UNLOCKED, '1');
+      engineRef.current?.playWorldUnlock();
+      return { ok: true };
+    }
+    if (res.reason === 'insufficient_coins') {
+      engineRef.current?.playErrorBuzz();
+    }
+    return { ok: false, neededCoins: res.neededCoins };
+  }, [walletCoins, isChampionshipUnlocked]);
 
   const handleClaimDailyReward = useCallback((coins: number) => {
     const today = getTodayKey();
@@ -796,7 +885,17 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || loadingVisible) return;
+      if (e.repeat || loadingVisible || pendingStart) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
       const engine = engineRef.current;
       if (!engine) return;
 
@@ -813,7 +912,11 @@ export default function App() {
       if (phase === 'title') {
         if (e.code === 'Space' || e.code === 'Enter') {
           e.preventDefault();
-          setActiveModal('world_tour');
+          if (isWorldTourUnlocked) {
+            setActiveModal('world_tour');
+          } else {
+            setActiveModal('career_100');
+          }
         }
         return;
       }
@@ -883,7 +986,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleToggleCamera, handleToggleAudio, activeModal, loadingVisible]);
+  }, [handleToggleCamera, handleToggleAudio, activeModal, loadingVisible, pendingStart, isWorldTourUnlocked]);
 
   const pauseStageLabel =
     hud.mode === 'world_tour'
@@ -895,22 +998,22 @@ export default function App() {
           : `Champ R${hud.championshipRound}`;
 
   return (
-    <main className="relative w-screen h-screen overflow-hidden bg-[#64ccf5]">
+    <main className="relative w-full h-[100dvh] overflow-hidden bg-[#64ccf5]">
       <div
         ref={canvasMountRef}
         data-testid="game-canvas-mount"
-        className="w-full h-full"
+        className="w-full h-full game-canvas-surface"
       />
 
       {hud.phase === 'title' && activeModal === 'none' && (
         <TitleScreen
           walletCoins={walletCoins}
           totalWorldTourStars={totalWorldTourStars}
-          unlockedWorldTourCity={unlockedWorldTourCity}
+          unlockedWorldTourCity={effectiveUnlockedWorldTourCity}
           championshipRound={championshipRound}
           championshipCups={championshipCups}
-          careerUnlockedWorld={careerUnlockedWorld}
-          careerClearedStages={careerClearedStages}
+          careerUnlockedWorld={effectiveCareerUnlockedWorld}
+          careerClearedStages={effectiveCareerClearedStages}
           bestEndlessScore={bestEndlessScore}
           bestEndlessDistance={bestEndlessDistance}
           equippedSkinName={getSkinById(equippedSkin).name}
@@ -926,6 +1029,12 @@ export default function App() {
           onStartEndless={handleStartEndless}
           onOpenSkinShop={() => setActiveModal('skin_shop')}
           onOpenDailyReward={() => setActiveModal('daily_reward')}
+          worldTourUnlocked={isWorldTourUnlocked}
+          championshipUnlocked={isChampionshipUnlocked}
+          worldTourUnlockCost={WORLD_TOUR_UNLOCK_COST}
+          championshipUnlockCost={CHAMPIONSHIP_UNLOCK_COST}
+          onUnlockWorldTour={handleUnlockWorldTour}
+          onUnlockChampionship={handleUnlockChampionship}
         />
       )}
 
@@ -991,7 +1100,7 @@ export default function App() {
 
       {activeModal === 'world_tour' && (
         <WorldTourModal
-          unlockedCity={unlockedWorldTourCity}
+          unlockedCity={effectiveUnlockedWorldTourCity}
           cityStars={worldTourStars}
           walletCoins={walletCoins}
           onPlayCity={handlePlayWorldTourCity}
@@ -1006,6 +1115,7 @@ export default function App() {
           overallStandings={championshipModalOverall}
           onStartRound={handleStartChampionshipRound}
           onResetTournament={handleResetChampionshipTournament}
+          previewUnlockAll={previewUnlockAll}
           onClose={() => setActiveModal('none')}
         />
       )}
@@ -1013,10 +1123,11 @@ export default function App() {
       {activeModal === 'career_100' && (
         <CareerWorldsModal
           walletCoins={walletCoins}
-          unlockedStageIndex={careerUnlockedStage}
-          worldStagesMap={careerWorldStages}
+          unlockedStageIndex={effectiveCareerUnlockedStage}
+          worldStagesMap={effectiveCareerWorldStages}
           onPlayStage={handlePlayCareerStage}
           onUnlockWorld={handleUnlockCareerWorld}
+          previewUnlockAll={previewUnlockAll}
           onClose={() => setActiveModal('none')}
         />
       )}
@@ -1024,7 +1135,7 @@ export default function App() {
       {activeModal === 'skin_shop' && (
         <SkinShopModal
           walletCoins={walletCoins}
-          ownedSkins={ownedSkins}
+          ownedSkins={effectiveOwnedSkins}
           equippedSkin={equippedSkin}
           onBuySkin={handleBuySkin}
           onEquipSkin={handleEquipSkin}

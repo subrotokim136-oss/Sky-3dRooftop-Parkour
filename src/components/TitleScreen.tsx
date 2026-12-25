@@ -7,6 +7,7 @@ import {
   GlobeIcon,
   GoldCoinIcon,
   InfinityIcon,
+  LockIcon,
   RunnerSprintIcon,
   SettingsGearIcon,
   ShirtIcon,
@@ -40,6 +41,12 @@ interface TitleScreenProps {
   onStartEndless: () => void;
   onOpenSkinShop: () => void;
   onOpenDailyReward: () => void;
+  worldTourUnlocked: boolean;
+  championshipUnlocked: boolean;
+  worldTourUnlockCost: number;
+  championshipUnlockCost: number;
+  onUnlockWorldTour: () => { ok: boolean; neededCoins?: number };
+  onUnlockChampionship: () => { ok: boolean; neededCoins?: number };
 }
 
 interface ModeCardConfig {
@@ -59,6 +66,8 @@ interface ModeCardConfig {
   ctaBg: string;
   ctaGlow: string;
   icon: React.ReactNode;
+  locked?: boolean;
+  unlockCost?: number;
   onPlay: () => void;
 }
 
@@ -85,13 +94,55 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onStartEndless,
   onOpenSkinShop,
   onOpenDailyReward,
+  worldTourUnlocked,
+  championshipUnlocked,
+  worldTourUnlockCost,
+  championshipUnlockCost,
+  onUnlockWorldTour,
+  onUnlockChampionship,
 }) => {
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [unlockToast, setUnlockToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [shakingCardId, setShakingCardId] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [viewport, setViewport] = useState(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
     h: typeof window !== 'undefined' ? window.innerHeight : 800,
   }));
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const showUnlockToast = (kind: 'ok' | 'err', text: string) => {
+    setUnlockToast({ kind, text });
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setUnlockToast(null), 2600);
+  };
+
+  const handleLockedModeTap = (
+    cardId: 'world_tour' | 'championship',
+    label: string,
+    unlockFn: () => { ok: boolean; neededCoins?: number },
+    openFn: () => void,
+  ) => {
+    const res = unlockFn();
+    if (res.ok) {
+      showUnlockToast('ok', `${label} unlocked!`);
+      openFn();
+    } else {
+      setShakingCardId(null);
+      window.requestAnimationFrame(() => setShakingCardId(cardId));
+      window.setTimeout(() => setShakingCardId(null), 420);
+      showUnlockToast(
+        'err',
+        `Need ${(res.neededCoins ?? 0).toLocaleString()} more coins to unlock ${label}!`,
+      );
+    }
+  };
 
   const pointerStartXRef = useRef<number | null>(null);
   const draggedDistanceRef = useRef(0);
@@ -119,27 +170,39 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       badge: '50 CITIES • 4-PLAYER RACE',
       title: 'WORLD TOUR',
       subtitle: '4-player global parkour race with city trains',
-      progressText: `City ${unlockedWorldTourCity}/50 • ★ ${totalWorldTourStars}/150`,
-      ctaLabel: 'PLAY WORLD TOUR',
+      progressText: worldTourUnlocked
+        ? `City ${unlockedWorldTourCity}/50 • ★ ${totalWorldTourStars}/150`
+        : `Locked • ${worldTourUnlockCost.toLocaleString()} Coins`,
+      ctaLabel: worldTourUnlocked ? 'PLAY WORLD TOUR' : `UNLOCK · ${worldTourUnlockCost.toLocaleString()}`,
       ctaTestId: 'mode-world-tour-btn',
       posterSrc: worldTourPoster,
       posterAlt: 'Sunset city skyline with global landmarks and elevated subway bullet train tracks',
       fallbackGradient: 'linear-gradient(160deg, #f97316 0%, #7c3aed 55%, #0f172a 100%)',
       glowShadow: '0 18px 44px rgba(16, 185, 129, 0.48), 0 0 0 2px rgba(52, 211, 153, 0.9)',
-      borderAccent: 'border-[#34d399]',
+      borderAccent: worldTourUnlocked ? 'border-[#34d399]' : 'border-[#facc15]',
       badgeBg: 'bg-[#10b981] text-[#052e16]',
-      ctaBg: 'bg-gradient-to-b from-[#4ade80] to-[#16a34a] hover:from-[#86efac] hover:to-[#22c55e] text-[#052e16]',
-      ctaGlow: 'shadow-[0_4px_0_#052e16,0_0_24px_rgba(34,197,94,0.65)]',
+      ctaBg: worldTourUnlocked
+        ? 'bg-gradient-to-b from-[#4ade80] to-[#16a34a] hover:from-[#86efac] hover:to-[#22c55e] text-[#052e16]'
+        : 'bg-gradient-to-b from-[#fde047] to-[#f59e0b] hover:from-[#fef08a] hover:to-[#fbbf24] text-[#0f172a]',
+      ctaGlow: worldTourUnlocked
+        ? 'shadow-[0_4px_0_#052e16,0_0_24px_rgba(34,197,94,0.65)]'
+        : 'shadow-[0_4px_0_#7c2d12,0_0_24px_rgba(250,204,21,0.55)]',
       icon: <GlobeIcon className="w-6 h-6 shrink-0" />,
-      onPlay: onOpenWorldTour,
+      locked: !worldTourUnlocked,
+      unlockCost: worldTourUnlockCost,
+      onPlay: worldTourUnlocked
+        ? onOpenWorldTour
+        : () => handleLockedModeTap('world_tour', 'World Tour', onUnlockWorldTour, onOpenWorldTour),
     },
     {
       id: 'championship',
       badge: '4-PLAYER TOURNAMENT',
       title: 'RACE CHAMPIONSHIP',
       subtitle: '3-Round Points Cup (25/20/15/10)',
-      progressText: `${cupTierName} • 🏆 ${championshipCups} ${championshipCups === 1 ? 'Trophy' : 'Trophies'}`,
-      ctaLabel: 'ENTER RACE',
+      progressText: championshipUnlocked
+        ? `${cupTierName} • 🏆 ${championshipCups} ${championshipCups === 1 ? 'Trophy' : 'Trophies'}`
+        : `Locked • ${championshipUnlockCost.toLocaleString()} Coins`,
+      ctaLabel: championshipUnlocked ? 'ENTER RACE' : `UNLOCK · ${championshipUnlockCost.toLocaleString()}`,
       ctaTestId: 'mode-championship-btn',
       posterSrc: raceChampionshipPoster,
       posterAlt: 'Five cartoon parkour runners racing toward a checkered finish arch with fireworks and power-ups',
@@ -147,17 +210,23 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       glowShadow: '0 18px 44px rgba(245, 158, 11, 0.5), 0 0 0 2px rgba(251, 191, 36, 0.92)',
       borderAccent: 'border-[#fbbf24]',
       badgeBg: 'bg-[#facc15] text-[#422006]',
-      ctaBg: 'bg-gradient-to-b from-[#fde047] to-[#f97316] hover:from-[#fef08a] hover:to-[#fb923c] text-[#0f172a]',
+      ctaBg: championshipUnlocked
+        ? 'bg-gradient-to-b from-[#fde047] to-[#f97316] hover:from-[#fef08a] hover:to-[#fb923c] text-[#0f172a]'
+        : 'bg-gradient-to-b from-[#fde047] to-[#f59e0b] hover:from-[#fef08a] hover:to-[#fbbf24] text-[#0f172a]',
       ctaGlow: 'shadow-[0_4px_0_#7c2d12,0_0_24px_rgba(249,115,22,0.65)]',
       icon: <TrophyIcon className="w-6 h-6 shrink-0" />,
-      onPlay: onOpenChampionship,
+      locked: !championshipUnlocked,
+      unlockCost: championshipUnlockCost,
+      onPlay: championshipUnlocked
+        ? onOpenChampionship
+        : () => handleLockedModeTap('championship', 'Race Championship', onUnlockChampionship, onOpenChampionship),
     },
     {
       id: 'parkour',
-      badge: 'SINGLE PLAYER • 50 WORLDS',
+      badge: 'FREE • 50 WORLDS',
       title: 'PARKOUR CHALLENGE',
       subtitle: 'Solo precision parkour stages',
-      progressText: `World ${Math.min(50, careerUnlockedWorld)}/50 • ${careerClearedStages} Cleared`,
+      progressText: `FREE • World ${Math.min(50, careerUnlockedWorld)}/50 • ${careerClearedStages} Cleared`,
       ctaLabel: 'PLAY STAGES',
       ctaTestId: 'mode-career-btn',
       posterSrc: parkourChallengePoster,
@@ -173,10 +242,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     },
     {
       id: 'endless',
-      badge: 'NON-STOP ACTION',
+      badge: 'FREE • NON-STOP ACTION',
       title: 'ENDLESS MODE',
       subtitle: 'Looping worlds & high-score chase',
-      progressText: `Best ${bestEndlessScore.toLocaleString()} pts • ${bestEndlessDistance}m`,
+      progressText: `FREE • Best ${bestEndlessScore.toLocaleString()} pts • ${bestEndlessDistance}m`,
       ctaLabel: 'RUN ENDLESS',
       ctaTestId: 'mode-endless-btn',
       posterSrc: endlessModePoster,
@@ -307,6 +376,20 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
       </header>
 
+      {/* Inline Unlock Toast */}
+      {unlockToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="lobby-unlock-toast"
+          className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl border-2 border-[#0f172a] font-display text-xs sm:text-sm font-bold shadow-[0_4px_0_#0f172a] whitespace-nowrap ${
+            unlockToast.kind === 'ok' ? 'bg-[#22c55e] text-white' : 'bg-[#ef4444] text-white'
+          }`}
+        >
+          {unlockToast.text}
+        </div>
+      )}
+
       {/* 2. Centerpiece: Horizontal Swipeable 9:16 Mode Card Carousel */}
       <section
         aria-label="Game Modes Carousel"
@@ -417,6 +500,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       >
                         {card.badge}
                       </span>
+                      {card.locked && (
+                        <span
+                          aria-label="Locked mode"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[rgba(15,23,42,0.88)] border border-[#facc15] text-[#fde047] text-[10px] font-extrabold font-num"
+                        >
+                          <LockIcon className="w-3 h-3" />
+                          {(card.unlockCost ?? 0).toLocaleString()}
+                        </span>
+                      )}
                     </div>
 
                     {/* Bottom Title, Subtitle, Progress Pill & Primary Glowing CTA */}
@@ -451,9 +543,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           }
                           card.onPlay();
                         }}
-                        className={`w-full min-h-[46px] sm:min-h-[50px] rounded-2xl border-2 border-[#0f172a] font-display text-sm sm:text-base font-bold tracking-wide transition-transform active:translate-y-0.5 cursor-pointer whitespace-nowrap ${card.ctaBg} ${card.ctaGlow}`}
+                        className={`w-full min-h-[46px] sm:min-h-[50px] rounded-2xl border-2 border-[#0f172a] font-display text-sm sm:text-base font-bold tracking-wide transition-transform active:translate-y-0.5 cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5 ${card.ctaBg} ${card.ctaGlow} ${
+                          shakingCardId === card.id ? 'animate-btn-shake' : ''
+                        }`}
                       >
-                        {card.ctaLabel}
+                        {card.locked && <GoldCoinIcon className="w-4 h-4 shrink-0" />}
+                        <span>{card.ctaLabel}</span>
                       </button>
                     </div>
                   </div>

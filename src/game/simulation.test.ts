@@ -19,7 +19,17 @@ import {
   overallStandingsToPodiumStandings,
   recordChampionshipRoundResult,
 } from './championshipScoring';
-import { classifySwipeAction } from './swipeInput';
+import {
+  classifySwipeAction,
+  createPointerSwipeTracker,
+  getSwipeThresholdForPointer,
+} from './swipeInput';
+import {
+  CHAMPIONSHIP_UNLOCK_COST,
+  WORLD_TOUR_UNLOCK_COST,
+  isPreviewUnlockHost,
+  tryUnlockModeWithCoins,
+} from './previewAccess';
 import { SOLO_CHASE_WORLDS, getSoloChaseWorld } from './soloChaseWorlds';
 import {
   BRIDGE_WIDTH,
@@ -578,49 +588,59 @@ test('World Tour star rating, coin rewards, Endless Mode lap looping, 100 Worlds
   assert.equal(SKINS_DATA[0].price, 0);
 });
 
-test('100 Worlds coin unlock pricing, instant unlock deduction, insufficient coins rejection, and free linear unlock work together', () => {
-  // Progressive pricing: W1 free, W2 = 500, W3 = 1,000, W100 = 49,500
-  assert.equal(getCareerWorldUnlockCost(1), 0);
-  assert.equal(getCareerWorldUnlockCost(2), 500);
-  assert.equal(getCareerWorldUnlockCost(3), 1000);
-  assert.equal(getCareerWorldUnlockCost(10), 4500);
-  assert.equal(getCareerWorldUnlockCost(100), 49500);
-
-  // Initially only World 1 Stage 1 is unlocked
-  assert.equal(isCareerWorldUnlocked(1, 1, {}), true);
-  assert.equal(isCareerWorldUnlocked(2, 1, {}), false);
-  assert.equal(getWorldHighestUnlockedStage(2, 1, {}), 0);
-
-  // Insufficient coins fails cleanly and reports exact needed coins
-  const failRes = tryUnlockCareerWorldWithCoins(200, 2, 1, {});
-  assert.equal(failRes.ok, false);
-  if (!failRes.ok) {
-    assert.equal(failRes.reason, 'insufficient_coins');
-    assert.equal(failRes.neededCoins, 300);
+test('Parkour Challenge worlds & Skins are free (0 coins) while World Tour and Race Championship unlock for 5,000 coins', () => {
+  // All 100 Parkour Challenge worlds cost 0 coins
+  for (const w of [1, 2, 3, 10, 50, 100]) {
+    assert.equal(getCareerWorldUnlockCost(w), 0, `Parkour World ${w} must be free (0 coins)`);
   }
 
-  // Sufficient coins deducts cost and immediately unlocks Stage 1 of that world
-  const okRes = tryUnlockCareerWorldWithCoins(1250, 2, 1, {});
-  assert.equal(okRes.ok, true);
-  if (okRes.ok) {
-    assert.equal(okRes.cost, 500);
-    assert.equal(okRes.newWalletCoins, 750);
-    assert.equal(isCareerWorldUnlocked(2, 1, okRes.nextWorldStagesMap), true);
-    assert.equal(getWorldHighestUnlockedStage(2, 1, okRes.nextWorldStagesMap), 1);
-    assert.equal(countTotalUnlockedCareerStages(1, okRes.nextWorldStagesMap), 2);
+  // All skins in Skin Shop are free (0 coins)
+  assert.ok(SKINS_DATA.length >= 8);
+  for (const skin of SKINS_DATA) {
+    assert.equal(skin.price, 0, `Skin ${skin.id} must be free (0 coins)`);
+  }
 
-    // Re-purchasing an already unlocked world is rejected cleanly
-    const dupRes = tryUnlockCareerWorldWithCoins(750, 2, 1, okRes.nextWorldStagesMap);
-    assert.equal(dupRes.ok, false);
-    if (!dupRes.ok) {
-      assert.equal(dupRes.reason, 'already_unlocked');
-    }
+  // Free Parkour world unlock deducts 0 coins and immediately unlocks Stage 1
+  assert.equal(isCareerWorldUnlocked(1, 1, {}), true);
+  assert.equal(isCareerWorldUnlocked(2, 1, {}), false);
+  const freeWorldRes = tryUnlockCareerWorldWithCoins(0, 2, 1, {});
+  assert.equal(freeWorldRes.ok, true);
+  if (freeWorldRes.ok) {
+    assert.equal(freeWorldRes.cost, 0);
+    assert.equal(freeWorldRes.newWalletCoins, 0);
+    assert.equal(isCareerWorldUnlocked(2, 1, freeWorldRes.nextWorldStagesMap), true);
+    assert.equal(getWorldHighestUnlockedStage(2, 1, freeWorldRes.nextWorldStagesMap), 1);
+    assert.equal(countTotalUnlockedCareerStages(1, freeWorldRes.nextWorldStagesMap), 2);
   }
 
   // Normal linear progression: clearing Stage 10 of W1 unlocks W2 Stage 1 for free (linear index = 11)
   assert.equal(isCareerWorldUnlocked(2, 11, {}), true);
   assert.equal(getWorldHighestUnlockedStage(1, 11, {}), 10);
   assert.equal(getWorldHighestUnlockedStage(2, 11, {}), 1);
+
+  // World Tour & Race Championship both require 5,000 coins
+  assert.equal(WORLD_TOUR_UNLOCK_COST, 5000);
+  assert.equal(CHAMPIONSHIP_UNLOCK_COST, 5000);
+
+  const shortRes = tryUnlockModeWithCoins(3200, false, WORLD_TOUR_UNLOCK_COST);
+  assert.equal(shortRes.ok, false);
+  if (!shortRes.ok) {
+    assert.equal(shortRes.reason, 'insufficient_coins');
+    assert.equal(shortRes.neededCoins, 1800);
+  }
+
+  const buyWtRes = tryUnlockModeWithCoins(6500, false, WORLD_TOUR_UNLOCK_COST);
+  assert.equal(buyWtRes.ok, true);
+  if (buyWtRes.ok) {
+    assert.equal(buyWtRes.cost, 5000);
+    assert.equal(buyWtRes.newWalletCoins, 1500);
+  }
+
+  const dupModeRes = tryUnlockModeWithCoins(9000, true, CHAMPIONSHIP_UNLOCK_COST);
+  assert.equal(dupModeRes.ok, false);
+  if (!dupModeRes.ok) {
+    assert.equal(dupModeRes.reason, 'already_unlocked');
+  }
 });
 
 test('Parkour Challenge generates unique obstacle layouts & visual styles for every single stage level S1-S10 across worlds', () => {
@@ -1894,6 +1914,188 @@ test('City worlds maintain correct S-bend winding, world-scaled facade UVs, grou
     assert.ok(skylineChecked > 0, `${city.name}: renders grounded distant skyline ring`);
     world.dispose();
   }
+});
+
+test('createPointerSwipeTracker handles mouse, touch, multi-touch isolation, chained swipes, and cancel cleanly', () => {
+  assert.equal(getSwipeThresholdForPointer('mouse', 'move'), 24);
+  assert.equal(getSwipeThresholdForPointer('mouse', 'end'), 22);
+  assert.equal(getSwipeThresholdForPointer('touch', 'move'), 18);
+  assert.equal(getSwipeThresholdForPointer('touch', 'end'), 16);
+
+  const tracker = createPointerSwipeTracker();
+
+  // Secondary/right mouse button must be ignored
+  assert.equal(tracker.start(10, 'mouse', 100, 100, 2), false);
+  assert.equal(tracker.isActive(), false);
+
+  // Small mouse click / jitter must not fire any lane switch or jump
+  assert.equal(tracker.start(1, 'mouse', 200, 200, 0), true);
+  assert.equal(tracker.move(1, 205, 194, true), null);
+  assert.equal(tracker.end(1, 208, 194, true), null);
+  assert.equal(tracker.isActive(), false);
+
+  // Mouse drag requires >= 24px on move (20px stays null, 25px triggers)
+  assert.equal(tracker.start(2, 'mouse', 300, 300, 0), true);
+  assert.equal(tracker.move(2, 320, 300, true), null);
+  assert.equal(tracker.move(2, 326, 300, true), 'right');
+  assert.equal(tracker.end(2, 326, 300, true), null);
+
+  // Multi-touch isolation: extra finger must be ignored and never cancel primary finger
+  assert.equal(tracker.start(1, 'touch', 100, 300), true);
+  assert.equal(tracker.start(2, 'touch', 220, 300), false);
+  assert.equal(tracker.move(2, 260, 300, true), null);
+  assert.equal(tracker.end(2, 260, 300, true), null);
+  tracker.cancel(2);
+  assert.equal(tracker.isActive(), true);
+  assert.equal(tracker.getActivePointerId(), 1);
+
+  // Chained swipe re-anchors cleanly: jump -> double_jump -> slide without lifting
+  assert.equal(tracker.move(1, 100, 280, true), 'jump');
+  assert.equal(tracker.move(1, 100, 258, false), 'double_jump');
+  assert.equal(tracker.move(1, 100, 280, false), 'slide');
+  assert.equal(tracker.end(1, 100, 280, false), null);
+  assert.equal(tracker.isActive(), false);
+
+  // Cancel clears active pointer so subsequent drag starts cleanly
+  assert.equal(tracker.start(5, 'touch', 150, 150), true);
+  tracker.cancel();
+  assert.equal(tracker.isActive(), false);
+  assert.equal(tracker.start(6, 'touch', 150, 150), true);
+  assert.equal(tracker.move(6, 130, 150, true), 'left');
+  tracker.cancel(6);
+  assert.equal(tracker.isActive(), false);
+});
+
+test('isPreviewUnlockHost unlocks strictly on local and AI Studio preview hosts, never on GitHub Pages or public domains', () => {
+  // Allowed preview/dev hosts
+  assert.equal(isPreviewUnlockHost('localhost'), true);
+  assert.equal(isPreviewUnlockHost('127.0.0.1'), true);
+  assert.equal(isPreviewUnlockHost('[::1]'), true);
+  assert.equal(
+    isPreviewUnlockHost('ais-dev-badrmiutthyo72dtwxecmj-71943449865.asia-southeast1.run.app'),
+    true,
+  );
+  assert.equal(
+    isPreviewUnlockHost('ais-pre-badrmiutthyo72dtwxecmj-71943449865.asia-southeast1.run.app'),
+    true,
+  );
+
+  // Blocked public / GitHub Pages / spoofed hosts
+  assert.equal(isPreviewUnlockHost('subrotokim136.github.io'), false);
+  assert.equal(isPreviewUnlockHost('example.github.io'), false);
+  assert.equal(isPreviewUnlockHost('ais-dev-fake.example.com'), false);
+  assert.equal(isPreviewUnlockHost('other-public-app.run.app'), false);
+  assert.equal(isPreviewUnlockHost(''), false);
+  assert.equal(isPreviewUnlockHost('skyrooftopparkour.com'), false);
+});
+
+test('Worlds feature distinct track/corner patterns, easier fairer gaps, new obstacle styles, and diverse sky/ground locations', () => {
+  const segSig = (worldId: number, isSolo: boolean) =>
+    buildWorldTrack(worldId, 1, isSolo)
+      .segments.map((s) => `${s.type}:${s.length}:${s.sBendShift ?? 0}`)
+      .join('|');
+
+  // Verify 8 distinct corner/track patterns exist across consecutive worlds for both Race and Solo
+  const raceSigs = new Set<string>();
+  const soloSigs = new Set<string>();
+  for (let w = 1; w <= 8; w++) {
+    raceSigs.add(segSig(w, false));
+    soloSigs.add(segSig(w, true));
+  }
+  assert.equal(raceSigs.size, 8, 'Race worlds rotate across 8 distinct track & corner blueprints');
+  assert.equal(soloSigs.size, 8, 'Solo worlds rotate across 8 distinct track & corner blueprints');
+
+  // Verify gaps stay easier & comfortably jumpable across worlds 1..20 (excluding W1S1 classic)
+  for (let w = 2; w <= 20; w++) {
+    for (const isSolo of [false, true]) {
+      const t = buildWorldTrack(w, 2, isSolo);
+      for (const obs of t.obstacles) {
+        if (obs.kind === 'gap') {
+          assert.ok(
+            obs.length <= 5.8,
+            `W${w} (solo=${isSolo}) gap ${obs.id} length ${obs.length} should stay easy/fair (<= 5.8m)`,
+          );
+        }
+      }
+    }
+  }
+
+  // Verify distinct blocker & overhead styles include new obstacle types across worlds
+  const blockers = new Set<string>();
+  const overheads = new Set<string>();
+  for (let w = 1; w <= 15; w++) {
+    const profile = getStageObstacleStyles(w, 1);
+    blockers.add(profile.blockerStyle);
+    overheads.add(profile.overheadStyle);
+  }
+  assert.ok(blockers.has('hay_bale') && blockers.has('ice_cube') && blockers.has('cactus_pod'));
+  assert.ok(overheads.has('vine_arch') && overheads.has('candy_bar') && overheads.has('torii_beam'));
+});
+
+test('All runners and chasers are 172cm matte-white human-proportioned stickmen with full face and hair', () => {
+  const dummyTex = new THREE.Texture();
+  const visibleHeightOf = (root: THREE.Object3D): number => {
+    const box = new THREE.Box3();
+    const childBox = new THREE.Box3();
+    const isEffectivelyVisible = (node: THREE.Object3D): boolean => {
+      let cur: THREE.Object3D | null = node;
+      while (cur) {
+        if (!cur.visible) return false;
+        if (cur.name === 'player_overhead_indicator' || cur.name === 'player_ground_ring') return false;
+        cur = cur.parent;
+      }
+      return true;
+    };
+    root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && isEffectivelyVisible(obj)) {
+        childBox.setFromObject(obj);
+        box.union(childBox);
+      }
+    });
+    return box.max.y - box.min.y;
+  };
+  const hasWhiteBodyAndFeatures = (root: THREE.Object3D, label: string) => {
+    let whiteMeshCount = 0;
+    let hasFaceGroup = false;
+    let hasHairGroup = false;
+    root.traverse((obj) => {
+      if (obj.name === 'stickman_face') hasFaceGroup = true;
+      if (obj.name === 'stickman_hair') hasHairGroup = true;
+      if (obj instanceof THREE.Mesh && obj.material instanceof THREE.MeshStandardMaterial) {
+        if (obj.material.color.getHex() === 0xf6f8fb) whiteMeshCount++;
+      }
+    });
+    assert.ok(whiteMeshCount >= 5, `${label} uses matte-white porcelain body material (count=${whiteMeshCount})`);
+    assert.equal(hasFaceGroup, true, `${label} includes stickman_face (eyes, brows, nose, mouth, ears)`);
+    assert.equal(hasHairGroup, true, `${label} includes stickman_hair`);
+  };
+
+  for (const runnerId of ['player', 'rival_1', 'rival_2', 'rival_3'] as const) {
+    const rig = createExplorerCharacter(dummyTex, 0xef4444, undefined, { runnerId });
+    rig.root.updateMatrixWorld(true);
+    const height = visibleHeightOf(rig.bodyPivot);
+    assert.ok(
+      height >= 1.65 && height <= 1.92,
+      `Runner ${runnerId} body height should be ~1.72m adult human proportion (got ${height.toFixed(3)}m)`,
+    );
+    hasWhiteBodyAndFeatures(rig.bodyPivot, `Runner ${runnerId}`);
+    rig.dispose();
+  }
+
+  for (const worldId of [1, 2, 7]) {
+    const chaserWorld = getSoloChaseWorld(worldId);
+    const pursuer = createPursuerRig(dummyTex, undefined, chaserWorld.chaserTheme);
+    pursuer.root.updateMatrixWorld(true);
+    const height = visibleHeightOf(pursuer.root);
+    assert.ok(
+      height >= 1.65 && height <= 2.1,
+      `Chaser W${worldId} height should be ~1.72m adult human proportion (+ hat) (got ${height.toFixed(3)}m)`,
+    );
+    hasWhiteBodyAndFeatures(pursuer.root, `Chaser W${worldId}`);
+    pursuer.dispose();
+  }
+
+  dummyTex.dispose();
 });
 
 

@@ -19,6 +19,7 @@ interface CareerWorldsModalProps {
   onUnlockWorld: (
     worldId: number,
   ) => { ok: boolean; worldName: string; neededCoins?: number; cost?: number };
+  previewUnlockAll?: boolean;
   onClose: () => void;
 }
 
@@ -40,6 +41,7 @@ export const CareerWorldsModal: React.FC<CareerWorldsModalProps> = ({
   worldStagesMap,
   onPlayStage,
   onUnlockWorld,
+  previewUnlockAll = false,
   onClose,
 }) => {
   const maxLinearWorld = Math.min(
@@ -47,7 +49,9 @@ export const CareerWorldsModal: React.FC<CareerWorldsModalProps> = ({
     Math.ceil(Math.max(1, unlockedStageIndex) / CAREER_STAGES_PER_WORLD),
   );
   const [tierIdx, setTierIdx] = useState(0);
-  const [selectedWorldId, setSelectedWorldId] = useState<number>(maxLinearWorld);
+  const [selectedWorldId, setSelectedWorldId] = useState<number>(
+    previewUnlockAll ? 1 : maxLinearWorld,
+  );
   const [shakingWorldId, setShakingWorldId] = useState<number | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
 
@@ -104,7 +108,7 @@ export const CareerWorldsModal: React.FC<CareerWorldsModalProps> = ({
       setSelectedWorldId(worldId);
       showToast({
         kind: 'success',
-        message: `World Unlocked! W${worldId}: ${res.worldName}`,
+        message: `World Unlocked Free! W${worldId}: ${res.worldName}`,
       });
     } else if (res.neededCoins && res.neededCoins > 0) {
       triggerShake(worldId);
@@ -320,15 +324,11 @@ export const CareerWorldsModal: React.FC<CareerWorldsModalProps> = ({
                       e.stopPropagation();
                       handleUnlockTap(w.worldId);
                     }}
-                    className={`arcade-btn cursor-pointer w-full py-1.5 rounded-xl bg-gradient-to-b from-[#fde047] to-[#f59e0b] hover:from-[#fef08a] hover:to-[#fbbf24] text-[#0f172a] border-2 border-[#0f172a] font-display text-[11px] sm:text-xs font-bold tracking-wide flex items-center justify-center gap-1 whitespace-nowrap ${
+                    className={`arcade-btn cursor-pointer w-full py-1.5 rounded-xl bg-gradient-to-b from-[#4ade80] to-[#16a34a] hover:from-[#86efac] hover:to-[#22c55e] text-white border-2 border-[#0f172a] font-display text-[11px] sm:text-xs font-bold tracking-wide flex items-center justify-center gap-1 whitespace-nowrap ${
                       isShaking ? 'animate-btn-shake' : ''
                     }`}
                   >
-                    <GoldCoinIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="font-num font-extrabold">
-                      {unlockCost.toLocaleString()}
-                    </span>
-                    <span>UNLOCK</span>
+                    <span>FREE UNLOCK</span>
                   </button>
                 )}
               </div>
