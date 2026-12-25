@@ -1052,9 +1052,361 @@ export function buildThemedWorld(
   const edgeBeaconGeo = trackGeo(new THREE.SphereGeometry(0.09, 6, 6));
 
   const SOLO_VISUAL_WIDTH = 9.0;
-  const SOLO_WALL_OFFSET = SOLO_VISUAL_WIDTH * 0.5 + 6.9; // 11.4m (leaves wide shallow water trench outside 9.0m deck)
+  const SOLO_WALL_OFFSET = SOLO_VISUAL_WIDTH * 0.5 + 6.9; // 11.4m (used by spillway_dam outer walls)
+  const SOLO_EDGE_OFFSET = SOLO_VISUAL_WIDTH * 0.5 + 0.55; // 5.05m (crisp low rail/bollard/curb border outside 9.0m deck)
   const isCornerType = (t: TrackSegment['type'] | undefined) =>
     t === 'corner_left' || t === 'corner_right';
+
+  const soloCorridorStyle = soloWorld?.corridorStyle ?? 'spillway_dam';
+  const isOpenCorridor = soloCorridorStyle !== 'spillway_dam';
+  const soloLampMat =
+    soloWorld && (soloCorridorStyle === 'open_highway_rails' || soloCorridorStyle === 'industrial_yard' || soloCorridorStyle === 'ancient_ruins')
+      ? trackMat(
+          new THREE.MeshBasicMaterial({
+            color: soloCorridorStyle === 'ancient_ruins' ? 0xff9f43 : 0xffe8a3,
+          }),
+        )
+      : null;
+  const soloIceRailMat =
+    soloWorld && soloCorridorStyle === 'glacier_ice_pass'
+      ? trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xcbeeff,
+            emissive: 0x1e6b9e,
+            emissiveIntensity: 0.16,
+            roughness: 0.18,
+            metalness: 0.12,
+            transparent: true,
+            opacity: 0.88,
+          }),
+        )
+      : null;
+  const soloMesaMat =
+    soloWorld && soloCorridorStyle === 'desert_mesa'
+      ? trackMat(
+          new THREE.MeshStandardMaterial({
+            color: soloWorld.blockPrimary === 0x57534e ? 0x6b5d52 : 0xc86d42,
+            roughness: 0.9,
+            metalness: 0.02,
+            flatShading: true,
+          }),
+        )
+      : null;
+  const soloHedgeMat =
+    soloWorld && soloCorridorStyle === 'forest_valley'
+      ? trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0x3f7d3a,
+            roughness: 0.92,
+            metalness: 0.0,
+          }),
+        )
+      : null;
+  const soloMarbleMat =
+    soloWorld && soloCorridorStyle === 'ancient_ruins'
+      ? trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xe6dfd1,
+            roughness: 0.72,
+            metalness: 0.04,
+          }),
+        )
+      : null;
+  const soloGoldCapMat =
+    soloWorld && soloCorridorStyle === 'harbor_boardwalk'
+      ? trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xd4a34c,
+            roughness: 0.3,
+            metalness: 0.75,
+          }),
+        )
+      : null;
+  const soloDamCapMat =
+    soloWorld && soloCorridorStyle === 'spillway_dam'
+      ? trackMat(
+          new THREE.MeshStandardMaterial({
+            color: soloWorld.wallTrimColor,
+            roughness: 0.8,
+            metalness: 0.05,
+          }),
+        )
+      : null;
+
+  // Shared micro-geometries for open corridor borders
+  const borderPostGeo = trackGeo(new THREE.BoxGeometry(0.16, 1.35, 0.16));
+  const lampPoleGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.12, 5.2, 7));
+  const lampArmGeo = trackGeo(new THREE.BoxGeometry(1.15, 0.12, 0.12));
+  const lampHeadGeo = trackGeo(new THREE.BoxGeometry(0.56, 0.18, 0.32));
+  const bollardGeo = trackGeo(new THREE.CylinderGeometry(0.24, 0.28, 1.15, 8));
+  const bollardCapGeo = trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.14, 8));
+  const crystalBorderGeo = trackGeo(new THREE.ConeGeometry(0.55, 2.75, 5));
+  const columnShaftGeo = trackGeo(new THREE.CylinderGeometry(0.36, 0.42, 4.4, 8));
+  const columnCapGeo = trackGeo(new THREE.BoxGeometry(1.06, 0.32, 1.06));
+  const columnBrokenGeo = trackGeo(new THREE.CylinderGeometry(0.38, 0.44, 2.15, 8));
+  const brazierBowlGeo = trackGeo(new THREE.CylinderGeometry(0.46, 0.24, 0.34, 8));
+  const brazierFlameGeo = trackGeo(new THREE.ConeGeometry(0.26, 0.52, 6));
+  const cairnBaseGeo = trackGeo(new THREE.CylinderGeometry(0.55, 0.78, 1.45, 6));
+  const cairnTopGeo = trackGeo(new THREE.CylinderGeometry(0.34, 0.52, 0.95, 6));
+
+  /**
+   * Builds one side of the Solo Adventure corridor border inside `parent`.
+   * Replaces the single repetitive canyon retaining wall with 8 distinct, open-air
+   * world architectures matched to `soloWorld.corridorStyle`.
+   */
+  const addSoloCorridorBorder = (
+    parent: THREE.Object3D,
+    borderLen: number,
+    side: -1 | 1,
+    centerZ = 0,
+    wallHeight = 11.4,
+    includeDetails = true,
+  ) => {
+    if (!soloWorld || !groundedWallMat || borderLen <= 0.2) return;
+
+    if (soloCorridorStyle === 'spillway_dam') {
+      const wallGeo = trackGeo(new THREE.BoxGeometry(2.4, wallHeight, borderLen));
+      const wall = new THREE.Mesh(wallGeo, groundedWallMat);
+      wall.position.set(side * SOLO_WALL_OFFSET, wallHeight * 0.5 - 1.95, centerZ);
+      wall.rotation.z = -side * 0.25;
+      wall.receiveShadow = true;
+      wall.castShadow = true;
+      parent.add(wall);
+      if (soloDamCapMat) {
+        const cap = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(2.8, 0.45, borderLen)),
+          soloDamCapMat,
+        );
+        const topOffset = Math.sin(0.25) * (wallHeight * 0.5);
+        cap.position.set(side * (SOLO_WALL_OFFSET + topOffset), wallHeight - 1.92, centerZ);
+        parent.add(cap);
+      }
+      return;
+    }
+
+    const bx = side * SOLO_EDGE_OFFSET;
+
+    if (soloCorridorStyle === 'open_highway_rails') {
+      // Sleek double-beam steel highway guardrail + spaced glowing street lamps
+      const railGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.22, borderLen));
+      for (const ry of [0.58, 0.98]) {
+        const rail = new THREE.Mesh(railGeo, steelMat);
+        rail.position.set(bx, ry, centerZ);
+        rail.castShadow = true;
+        parent.add(rail);
+      }
+      if (includeDetails) {
+        const step = 6.0;
+        const count = Math.max(1, Math.floor(borderLen / step));
+        for (let k = 0; k <= count; k++) {
+          const pz = centerZ - borderLen * 0.5 + (k / count) * borderLen;
+          const post = new THREE.Mesh(borderPostGeo, steelMat);
+          post.position.set(bx + side * 0.08, 0.45, pz);
+          parent.add(post);
+          if (k % 2 === 1 && borderLen >= 8 && soloLampMat) {
+            const pole = new THREE.Mesh(lampPoleGeo, steelMat);
+            pole.position.set(bx + side * 0.45, 2.5, pz);
+            parent.add(pole);
+            const arm = new THREE.Mesh(lampArmGeo, steelMat);
+            arm.position.set(bx - side * 0.06, 5.05, pz);
+            parent.add(arm);
+            const head = new THREE.Mesh(lampHeadGeo, soloLampMat);
+            head.position.set(bx - side * 0.55, 4.94, pz);
+            parent.add(head);
+          }
+        }
+      }
+      return;
+    }
+
+    if (soloCorridorStyle === 'forest_valley') {
+      // Low mossy earth bank + rustic split-rail timber fence (100% open forest vista)
+      const berm = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(1.15, 0.62, borderLen)),
+        soloHedgeMat ?? groundedWallMat,
+      );
+      berm.position.set(bx + side * 0.48, 0.08, centerZ);
+      berm.receiveShadow = true;
+      parent.add(berm);
+
+      const railGeo = trackGeo(new THREE.BoxGeometry(0.14, 0.14, borderLen));
+      for (const ry of [0.68, 1.15]) {
+        const rail = new THREE.Mesh(railGeo, woodBridgeMat);
+        rail.position.set(bx, ry, centerZ);
+        parent.add(rail);
+      }
+      if (includeDetails) {
+        const count = Math.max(1, Math.floor(borderLen / 5.5));
+        for (let k = 0; k <= count; k++) {
+          const pz = centerZ - borderLen * 0.5 + (k / count) * borderLen;
+          const post = new THREE.Mesh(borderPostGeo, darkWoodMat);
+          post.position.set(bx, 0.62, pz);
+          post.castShadow = true;
+          parent.add(post);
+        }
+      }
+      return;
+    }
+
+    if (soloCorridorStyle === 'desert_mesa') {
+      // Low warm terracotta sandstone curb + spaced eroded sandstone cairn markers
+      const curb = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.95, 0.78, borderLen)),
+        soloMesaMat ?? groundedWallMat,
+      );
+      curb.position.set(bx + side * 0.25, 0.2, centerZ);
+      curb.receiveShadow = true;
+      curb.castShadow = true;
+      parent.add(curb);
+      if (includeDetails && borderLen >= 6) {
+        const count = Math.max(1, Math.floor(borderLen / 9.5));
+        for (let k = 0; k < count; k++) {
+          const pz = centerZ - borderLen * 0.5 + ((k + 0.5) / count) * borderLen;
+          const base = new THREE.Mesh(cairnBaseGeo, soloMesaMat ?? groundedWallMat);
+          base.position.set(bx + side * 0.65, 0.85, pz);
+          base.rotation.y = k * 0.8;
+          base.castShadow = true;
+          parent.add(base);
+          const cap = new THREE.Mesh(cairnTopGeo, soloMesaMat ?? groundedWallMat);
+          cap.position.set(bx + side * 0.65, 1.98, pz);
+          cap.rotation.y = k * 1.4;
+          parent.add(cap);
+        }
+      }
+      return;
+    }
+
+    if (soloCorridorStyle === 'harbor_boardwalk') {
+      // Open wooden dock curb + brass-capped bollards & draped hemp ropes (wide ocean view!)
+      const stringer = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.55, 0.36, borderLen)),
+        darkWoodMat,
+      );
+      stringer.position.set(bx, 0.14, centerZ);
+      parent.add(stringer);
+      const ropeGeo = trackGeo(new THREE.CylinderGeometry(0.06, 0.06, borderLen, 6));
+      const rope = new THREE.Mesh(ropeGeo, ropeMat);
+      rope.rotation.x = Math.PI / 2;
+      rope.position.set(bx, 0.86, centerZ);
+      parent.add(rope);
+      if (includeDetails) {
+        const count = Math.max(1, Math.floor(borderLen / 5.5));
+        for (let k = 0; k <= count; k++) {
+          const pz = centerZ - borderLen * 0.5 + (k / count) * borderLen;
+          const bollard = new THREE.Mesh(bollardGeo, darkWoodMat);
+          bollard.position.set(bx, 0.55, pz);
+          bollard.castShadow = true;
+          parent.add(bollard);
+          if (soloGoldCapMat) {
+            const cap = new THREE.Mesh(bollardCapGeo, soloGoldCapMat);
+            cap.position.set(bx, 1.15, pz);
+            parent.add(cap);
+          }
+        }
+      }
+      return;
+    }
+
+    if (soloCorridorStyle === 'industrial_yard') {
+      // Hazard-striped concrete jersey barrier + tall steel gantry floodlight poles
+      const barrier = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.68, 0.92, borderLen)),
+        groundedBlockSideMat ?? groundedWallMat,
+      );
+      barrier.position.set(bx + side * 0.12, 0.34, centerZ);
+      barrier.castShadow = true;
+      barrier.receiveShadow = true;
+      parent.add(barrier);
+      const stripe = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.72, 0.22, borderLen)),
+        hazardPipeMat,
+      );
+      stripe.position.set(bx + side * 0.12, 0.88, centerZ);
+      parent.add(stripe);
+      if (includeDetails && borderLen >= 9 && soloLampMat) {
+        const count = Math.max(1, Math.floor(borderLen / 12));
+        for (let k = 0; k < count; k++) {
+          const pz = centerZ - borderLen * 0.5 + ((k + 0.5) / count) * borderLen;
+          const pole = new THREE.Mesh(lampPoleGeo, steelMat);
+          pole.scale.set(1.25, 1.08, 1.25);
+          pole.position.set(bx + side * 0.52, 2.8, pz);
+          parent.add(pole);
+          const head = new THREE.Mesh(lampHeadGeo, soloLampMat);
+          head.scale.set(1.4, 1.3, 1.8);
+          head.position.set(bx + side * 0.18, 5.5, pz);
+          parent.add(head);
+        }
+      }
+      return;
+    }
+
+    if (soloCorridorStyle === 'glacier_ice_pass') {
+      // Frosted snow parapet + translucent crystalline ice spires flanking the road
+      const frostBank = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.92, 0.82, borderLen)),
+        soloIceRailMat ?? groundedWallMat,
+      );
+      frostBank.position.set(bx + side * 0.22, 0.26, centerZ);
+      parent.add(frostBank);
+      if (includeDetails && borderLen >= 5 && soloIceRailMat) {
+        const count = Math.max(1, Math.floor(borderLen / 7.5));
+        for (let k = 0; k < count; k++) {
+          const pz = centerZ - borderLen * 0.5 + ((k + 0.5) / count) * borderLen;
+          const spire = new THREE.Mesh(crystalBorderGeo, soloIceRailMat);
+          const sc = 0.78 + ((k * 17 + (side > 0 ? 5 : 2)) % 5) * 0.14;
+          spire.scale.set(sc, sc, sc);
+          spire.position.set(bx + side * 0.75, 1.25 * sc, pz);
+          spire.rotation.set((k % 2 === 0 ? 0.12 : -0.1), k * 0.9, -side * 0.18);
+          parent.add(spire);
+        }
+      }
+      return;
+    }
+
+    // ancient_ruins: carved low marble balustrade + periodic fluted temple columns & glowing braziers
+    const balustrade = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.72, 0.74, borderLen)),
+      soloMarbleMat ?? groundedWallMat,
+    );
+    balustrade.position.set(bx + side * 0.12, 0.26, centerZ);
+    balustrade.receiveShadow = true;
+    parent.add(balustrade);
+    const coping = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.92, 0.18, borderLen)),
+      soloMarbleMat ?? groundedWallMat,
+    );
+    coping.position.set(bx + side * 0.12, 0.72, centerZ);
+    parent.add(coping);
+    if (includeDetails && borderLen >= 7) {
+      const count = Math.max(1, Math.floor(borderLen / 10));
+      for (let k = 0; k < count; k++) {
+        const pz = centerZ - borderLen * 0.5 + ((k + 0.5) / count) * borderLen;
+        const intact = (k + (side > 0 ? 1 : 0)) % 3 !== 0;
+        if (intact) {
+          const shaft = new THREE.Mesh(columnShaftGeo, soloMarbleMat ?? groundedWallMat);
+          shaft.position.set(bx + side * 0.65, 2.25, pz);
+          shaft.castShadow = true;
+          parent.add(shaft);
+          const cap = new THREE.Mesh(columnCapGeo, soloMarbleMat ?? groundedWallMat);
+          cap.position.set(bx + side * 0.65, 4.55, pz);
+          parent.add(cap);
+          if (soloLampMat && k % 2 === 0) {
+            const bowl = new THREE.Mesh(brazierBowlGeo, steelMat);
+            bowl.position.set(bx + side * 0.65, 4.86, pz);
+            parent.add(bowl);
+            const flame = new THREE.Mesh(brazierFlameGeo, soloLampMat);
+            flame.position.set(bx + side * 0.65, 5.26, pz);
+            parent.add(flame);
+          }
+        } else {
+          const stub = new THREE.Mesh(columnBrokenGeo, soloMarbleMat ?? groundedWallMat);
+          stub.position.set(bx + side * 0.65, 1.15, pz);
+          stub.castShadow = true;
+          parent.add(stub);
+        }
+      }
+    }
+  };
 
   const addStraightRooftopSpan = (
     seg: TrackSegment,
@@ -1106,49 +1458,45 @@ export function buildThemedWorld(
         spanGroup.add(wetSkirt);
       }
 
-      // Outer sloped retaining walls trimmed cleanly away from corner intersections
+      // Trackside corridor border (8 distinct open-air & architectural styles per world)
       const wallTrimStart = touchesPrevCorner ? 0.65 : 0;
       const wallTrimEnd = touchesNextCorner ? 0.65 : 0;
       const wallLen = Math.max(0.4, spanLen - wallTrimStart - wallTrimEnd);
       const wallCenterZ = (wallTrimStart - wallTrimEnd) * 0.5;
       const wallHeight = soloWorld.groundTheme === 'park_grass' ? 5.2 : 11.4;
-      const retainingWallGeo = trackGeo(new THREE.BoxGeometry(2.4, wallHeight, wallLen));
       const baffleGeo = trackGeo(new THREE.BoxGeometry(1.75, 2.15, 2.05));
       const baffleTopGeo = trackGeo(new THREE.BoxGeometry(1.82, 0.26, 2.12));
       const baffleWetGeo = trackGeo(new THREE.BoxGeometry(1.84, 0.88, 2.14));
 
-      for (const side of [-1, 1]) {
-        const wall = new THREE.Mesh(retainingWallGeo, groundedWallMat);
-        wall.position.set(side * SOLO_WALL_OFFSET, wallHeight * 0.5 - 1.95, wallCenterZ);
-        wall.rotation.z = -side * 0.25;
-        wall.receiveShadow = true;
-        wall.castShadow = true;
-        spanGroup.add(wall);
+      for (const side of [-1, 1] as const) {
+        addSoloCorridorBorder(spanGroup, wallLen, side, wallCenterZ, wallHeight, true);
 
-        // Weathered spillway baffle blocks sitting strictly in the shallow side trench, clear of corners
-        const step = 7.8;
-        const bzMin = -spanLen * 0.5 + (touchesPrevCorner ? 5.2 : 3.2);
-        const bzMax = spanLen * 0.5 - (touchesNextCorner ? 5.2 : 2.6);
-        for (let bz = bzMin; bz <= bzMax; bz += step) {
-          const bx = side * (visualSlabW * 0.5 + 1.85);
-          const blockHScale =
-            0.85 + (((Math.abs(Math.round(bz + sStart)) * 17 + (side > 0 ? 3 : 1)) % 5) * 0.14);
-          const baffle = new THREE.Mesh(baffleGeo, groundedBlockSideMat);
-          baffle.scale.set(1, blockHScale, 1);
-          baffle.position.set(bx, -1.85 + 1.075 * blockHScale, bz);
-          baffle.castShadow = true;
-          baffle.receiveShadow = true;
-          spanGroup.add(baffle);
+        // Weathered spillway baffle blocks strictly on spillway_dam worlds
+        if (!isOpenCorridor) {
+          const step = 7.8;
+          const bzMin = -spanLen * 0.5 + (touchesPrevCorner ? 5.2 : 3.2);
+          const bzMax = spanLen * 0.5 - (touchesNextCorner ? 5.2 : 2.6);
+          for (let bz = bzMin; bz <= bzMax; bz += step) {
+            const bx = side * (visualSlabW * 0.5 + 1.85);
+            const blockHScale =
+              0.85 + (((Math.abs(Math.round(bz + sStart)) * 17 + (side > 0 ? 3 : 1)) % 5) * 0.14);
+            const baffle = new THREE.Mesh(baffleGeo, groundedBlockSideMat);
+            baffle.scale.set(1, blockHScale, 1);
+            baffle.position.set(bx, -1.85 + 1.075 * blockHScale, bz);
+            baffle.castShadow = true;
+            baffle.receiveShadow = true;
+            spanGroup.add(baffle);
 
-          const bTop = new THREE.Mesh(baffleTopGeo, deckBaseMat);
-          bTop.position.set(bx, -1.85 + 2.15 * blockHScale, bz);
-          bTop.receiveShadow = true;
-          spanGroup.add(bTop);
+            const bTop = new THREE.Mesh(baffleTopGeo, deckBaseMat);
+            bTop.position.set(bx, -1.85 + 2.15 * blockHScale, bz);
+            bTop.receiveShadow = true;
+            spanGroup.add(bTop);
 
-          if (soloWorld.hasWater) {
-            const bWet = new THREE.Mesh(baffleWetGeo, groundedWetBaseMat);
-            bWet.position.set(bx, -1.38, bz);
-            spanGroup.add(bWet);
+            if (soloWorld.hasWater) {
+              const bWet = new THREE.Mesh(baffleWetGeo, groundedWetBaseMat);
+              bWet.position.set(bx, -1.38, bz);
+              spanGroup.add(bWet);
+            }
           }
         }
       }
@@ -1258,19 +1606,14 @@ export function buildThemedWorld(
             worldGroup.add(rebarGroup);
           }
         } else if (soloWorld && groundedWallMat) {
-          // Continuous sloped outer retaining canyon walls across grounded gaps
+          // Matching corridor border spanning grounded gaps
           const gapMidPose = sampleSegment(seg, gap.localS + gap.length * 0.5, 0);
           const gapWallGroup = new THREE.Group();
           gapWallGroup.position.set(gapMidPose.x, gapMidPose.y, gapMidPose.z);
           gapWallGroup.rotation.y = seg.startYaw;
           const wallHeight = soloWorld.groundTheme === 'park_grass' ? 5.2 : 11.4;
-          const wallGeo = trackGeo(new THREE.BoxGeometry(2.4, wallHeight, gap.length));
-          for (const side of [-1, 1]) {
-            const wall = new THREE.Mesh(wallGeo, groundedWallMat);
-            wall.position.set(side * SOLO_WALL_OFFSET, wallHeight * 0.5 - 1.95, 0);
-            wall.rotation.z = -side * 0.25;
-            wall.receiveShadow = true;
-            gapWallGroup.add(wall);
+          for (const side of [-1, 1] as const) {
+            addSoloCorridorBorder(gapWallGroup, gap.length, side, 0, wallHeight, false);
           }
           worldGroup.add(gapWallGroup);
         }
@@ -1673,22 +2016,13 @@ export function buildThemedWorld(
         signGroup.add(signFace);
         cornerGroup.add(signGroup);
 
-        // Continuous outer canyon retaining walls framing the L-turn outside edges
+        // Matching outer corridor borders framing the L-turn outside edges
         const wallH = soloWorld.groundTheme === 'park_grass' ? 5.2 : 11.4;
-        const outerWallGeo = trackGeo(new THREE.BoxGeometry(2.4, wallH, CORNER_SIZE));
-        const outerWallAlongEntry = new THREE.Mesh(outerWallGeo, groundedWallMat);
-        outerWallAlongEntry.position.set(outerSide * SOLO_WALL_OFFSET, wallH * 0.5 - 1.95, 0);
-        outerWallAlongEntry.rotation.z = -outerSide * 0.25;
-        outerWallAlongEntry.receiveShadow = true;
-        cornerGroup.add(outerWallAlongEntry);
+        addSoloCorridorBorder(cornerGroup, CORNER_SIZE, outerSide as -1 | 1, 0, wallH, true);
 
         const outerWallTurnFrame = new THREE.Group();
         outerWallTurnFrame.rotation.y = seg.exitYaw - seg.startYaw;
-        const outerWallAcrossBack = new THREE.Mesh(outerWallGeo, groundedWallMat);
-        outerWallAcrossBack.position.set(outerSide * SOLO_WALL_OFFSET, wallH * 0.5 - 1.95, 0);
-        outerWallAcrossBack.rotation.z = -outerSide * 0.25;
-        outerWallAcrossBack.receiveShadow = true;
-        outerWallTurnFrame.add(outerWallAcrossBack);
+        addSoloCorridorBorder(outerWallTurnFrame, CORNER_SIZE, outerSide as -1 | 1, 0, wallH, true);
         cornerGroup.add(outerWallTurnFrame);
       } else {
         const pad = new THREE.Mesh(
@@ -1815,13 +2149,8 @@ export function buildThemedWorld(
         const wallH = soloWorld.groundTheme === 'park_grass' ? 4.8 : 9.4;
         const wallLen = Math.max(0.4, seg.length - trimStart - trimEnd);
         const wallCenterZ = (trimStart - trimEnd) * 0.5;
-        const wallGeo = trackGeo(new THREE.BoxGeometry(2.2, wallH, wallLen));
-        for (const side of [-1, 1]) {
-          const wall = new THREE.Mesh(wallGeo, groundedWallMat);
-          wall.position.set(side * SOLO_WALL_OFFSET, wallH * 0.5 - 1.95, wallCenterZ);
-          wall.rotation.z = -side * 0.24;
-          wall.receiveShadow = true;
-          bridgeGroup.add(wall);
+        for (const side of [-1, 1] as const) {
+          addSoloCorridorBorder(bridgeGroup, wallLen, side, wallCenterZ, wallH, true);
         }
 
         worldGroup.add(bridgeGroup);
@@ -1909,31 +2238,24 @@ export function buildThemedWorld(
         }
       }
 
-      // Grounded S-bend retaining walls in Solo Adventure mode
+      // Matching S-bend corridor borders in Solo Adventure mode
       if (isAdventure && soloWorld && groundedWallMat) {
         const wallSlices = 7;
         const wallH = soloWorld.groundTheme === 'park_grass' ? 5.2 : 11.4;
         const wallSliceLen = seg.length / wallSlices + 0.6;
-        const wallSliceGeo = trackGeo(new THREE.BoxGeometry(2.4, wallH, wallSliceLen));
         for (let k = 0; k < wallSlices; k++) {
           const s = ((k + 0.5) / wallSlices) * seg.length;
           const prevC = k === 0 && isCornerType(track.segments[seg.index - 1]?.type);
           const nextC = k === wallSlices - 1 && isCornerType(track.segments[seg.index + 1]?.type);
           if (prevC || nextC) continue;
           const p = sampleSegment(seg, s, 0);
-          for (const side of [-1, 1]) {
-            const wall = new THREE.Mesh(wallSliceGeo, groundedWallMat);
-            wall.position.set(
-              p.x + p.rightX * side * SOLO_WALL_OFFSET,
-              p.y + wallH * 0.5 - 1.95,
-              p.z + p.rightZ * side * SOLO_WALL_OFFSET,
-            );
-            wall.rotation.order = 'YXZ';
-            wall.rotation.y = p.yaw;
-            wall.rotation.z = -side * 0.25;
-            wall.receiveShadow = true;
-            worldGroup.add(wall);
+          const sliceHolder = new THREE.Group();
+          sliceHolder.position.set(p.x, p.y, p.z);
+          sliceHolder.rotation.y = p.yaw;
+          for (const side of [-1, 1] as const) {
+            addSoloCorridorBorder(sliceHolder, wallSliceLen, side, 0, wallH, k % 2 === 0);
           }
+          worldGroup.add(sliceHolder);
         }
       }
     }
@@ -2954,8 +3276,8 @@ export function buildThemedWorld(
   let placed = 0;
 
   if (isAdventure && soloWorld) {
-    // Grounded Real-World Outdoor Scenery: sunlit rocky arid mountains, hillside greenery,
-    // riverbed pebbles, grounded industrial/park landmarks, and concrete Dam Wall beyond finish!
+    // Unique Outdoor Scenery & Horizon Landmarks per soloWorld.corridorStyle
+    // Eliminates the repetitive "road inside a mountain canyon" look across Parkour Challenge!
     const mountainMatA = trackMat(
       new THREE.MeshStandardMaterial({
         color: soloWorld.mountainColor,
@@ -2966,7 +3288,7 @@ export function buildThemedWorld(
     );
     const mountainMatB = trackMat(
       new THREE.MeshStandardMaterial({
-        color: new THREE.Color(soloWorld.mountainColor).multiplyScalar(0.84),
+        color: new THREE.Color(soloWorld.mountainColor).multiplyScalar(0.82),
         roughness: 0.95,
         metalness: 0.02,
         flatShading: true,
@@ -2982,13 +3304,77 @@ export function buildThemedWorld(
     );
     const treeMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: soloWorld.groundTheme === 'snow_ice' ? 0xdce8f2 : 0x4b7740,
+        color:
+          soloCorridorStyle === 'glacier_ice_pass'
+            ? 0xdce8f2
+            : soloCorridorStyle === 'forest_valley'
+              ? 0x2f7a3e
+              : 0x4b7740,
         roughness: 0.88,
         metalness: 0.02,
       }),
     );
+    const hillMatA = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x4c8a47, roughness: 0.93, metalness: 0.01 }),
+    );
+    const hillMatB = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x3b713b, roughness: 0.94, metalness: 0.01 }),
+    );
     const barkMat = trackMat(
       new THREE.MeshStandardMaterial({ color: 0x5c422c, roughness: 0.92, metalness: 0.02 }),
+    );
+    const mesaTierMats = [
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: soloWorld.blockPrimary === 0x57534e ? 0x574c45 : 0xc25d36,
+          roughness: 0.92,
+          metalness: 0.02,
+          flatShading: true,
+        }),
+      ),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: soloWorld.blockPrimary === 0x57534e ? 0x736358 : 0xd9874a,
+          roughness: 0.9,
+          metalness: 0.02,
+          flatShading: true,
+        }),
+      ),
+      trackMat(
+        new THREE.MeshStandardMaterial({
+          color: soloWorld.blockPrimary === 0x57534e ? 0x463d38 : 0x9b4428,
+          roughness: 0.94,
+          metalness: 0.02,
+          flatShading: true,
+        }),
+      ),
+    ];
+    const containerMats = [0xd9483b, 0x2563eb, 0xd97706, 0x0f766e, 0x475569].map((c) =>
+      trackMat(new THREE.MeshStandardMaterial({ color: c, roughness: 0.56, metalness: 0.32 })),
+    );
+    const ruinStoneMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xdfd6c5, roughness: 0.84, metalness: 0.03 }),
+    );
+    const ruinDarkMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xb5aa96, roughness: 0.88, metalness: 0.03 }),
+    );
+    const snowHillMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xeef6fc, roughness: 0.8, metalness: 0.04 }),
+    );
+    const glacierCrystalMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x9be2ff,
+        emissive: 0x164e63,
+        emissiveIntensity: 0.14,
+        roughness: 0.18,
+        metalness: 0.18,
+      }),
+    );
+    const sailWhiteMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.72, metalness: 0.02, side: THREE.DoubleSide }),
+    );
+    const boatHullMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x7c3f24, roughness: 0.78, metalness: 0.05 }),
     );
 
     const ridgeGeo = trackGeo(new THREE.ConeGeometry(1.0, 1.0, 10, 5));
@@ -3003,9 +3389,20 @@ export function buildThemedWorld(
       rPos.setXYZ(vi, vx * crag, peakFlatten, vz * crag);
     }
     ridgeGeo.computeVertexNormals();
+    const hillDomeGeo = trackGeo(new THREE.SphereGeometry(1.0, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5));
     const pebbleGeo = trackGeo(new THREE.DodecahedronGeometry(0.45, 0));
     const treeCrownGeo = trackGeo(new THREE.ConeGeometry(1.8, 3.6, 7));
     const treeTrunkGeo = trackGeo(new THREE.CylinderGeometry(0.22, 0.32, 2.2, 7));
+    const containerGeo = trackGeo(new THREE.BoxGeometry(6.2, 3.1, 12.2));
+    const mesaBaseGeo = trackGeo(new THREE.CylinderGeometry(0.72, 1.0, 0.45, 7));
+    const mesaMidGeo = trackGeo(new THREE.CylinderGeometry(0.56, 0.74, 0.35, 7));
+    const mesaTopGeo = trackGeo(new THREE.CylinderGeometry(0.46, 0.54, 0.24, 7));
+    const iceSpireGeo = trackGeo(new THREE.ConeGeometry(1.0, 2.6, 5));
+    const sailboatSailGeo = trackGeo(new THREE.ConeGeometry(1.6, 5.2, 3));
+    const sailboatHullGeo = trackGeo(new THREE.BoxGeometry(2.1, 0.85, 5.6));
+    const obeliskGeo = trackGeo(new THREE.CylinderGeometry(0.35, 0.95, 11.5, 4));
+    const obeliskTipGeo = trackGeo(new THREE.ConeGeometry(0.36, 1.4, 4));
+    const cypressGeo = trackGeo(new THREE.ConeGeometry(1.15, 6.2, 7));
 
     // Track extreme -Z coordinate so horizon structures NEVER block any playable segment
     let minTrackZ = 0;
@@ -3021,118 +3418,303 @@ export function buildThemedWorld(
       }
     }
 
-    // Grounded outer rocky mountain ridges & natural terrain banks along the entire track
+    const addMesaCluster = (target: THREE.Object3D, x: number, z: number, rad: number, h: number, rot: number) => {
+      const g = new THREE.Group();
+      g.position.set(x, -1.9, z);
+      g.rotation.y = rot;
+      const b = new THREE.Mesh(mesaBaseGeo, mesaTierMats[0]);
+      b.scale.set(rad, h, rad * 0.82);
+      b.position.y = h * 0.22;
+      g.add(b);
+      const m = new THREE.Mesh(mesaMidGeo, mesaTierMats[1]);
+      m.scale.set(rad, h, rad * 0.82);
+      m.position.y = h * 0.6;
+      g.add(m);
+      const t = new THREE.Mesh(mesaTopGeo, mesaTierMats[2]);
+      t.scale.set(rad, h, rad * 0.82);
+      t.position.y = h * 0.88;
+      g.add(t);
+      target.add(g);
+    };
+
+    const addSailboat = (target: THREE.Object3D, x: number, z: number, yaw: number, scale = 1.0) => {
+      const boat = new THREE.Group();
+      boat.position.set(x, -1.35, z);
+      boat.rotation.y = yaw;
+      boat.scale.setScalar(scale);
+      const hull = new THREE.Mesh(sailboatHullGeo, boatHullMat);
+      hull.position.y = 0.28;
+      boat.add(hull);
+      const mast = new THREE.Mesh(treeTrunkGeo, barrierWhiteMat);
+      mast.scale.set(0.35, 3.0, 0.35);
+      mast.position.y = 3.2;
+      boat.add(mast);
+      const sail = new THREE.Mesh(sailboatSailGeo, sailWhiteMat);
+      sail.scale.set(0.28, 1.0, 1.05);
+      sail.position.set(0, 3.65, 1.15);
+      sail.rotation.x = 0.08;
+      boat.add(sail);
+      target.add(boat);
+    };
+
+    // Place unique corridor-matched flanking scenery along the entire track
     for (let i = 0; i < track.segments.length; i++) {
       const seg = track.segments[i];
-      const samples = Math.max(2, Math.floor(seg.length / 22));
+      const samples = Math.max(2, Math.floor(seg.length / 24));
       for (let sIdx = 0; sIdx < samples; sIdx++) {
         const s = ((sIdx + 0.5) / samples) * seg.length;
         const pose = sampleSegment(seg, s, 0);
         for (const side of [-1, 1]) {
-          // Scattered natural pebbles strictly in the shallow side water channel (never inside 9.0m deck)
-          const px = pose.x + pose.rightX * side * (SOLO_VISUAL_WIDTH * 0.5 + 0.9 + rand() * 1.9);
-          const pz = pose.z + pose.rightZ * side * (SOLO_VISUAL_WIDTH * 0.5 + 0.9 + rand() * 1.9);
-          if (!isOnDeckSurface(px, pz, SOLO_VISUAL_WIDTH * 0.5 + 0.45)) {
-            const peb = new THREE.Mesh(pebbleGeo, pebbleMat);
-            peb.position.set(px, -1.62, pz);
-            peb.scale.set(0.6 + rand() * 0.8, 0.45 + rand() * 0.4, 0.6 + rand() * 0.8);
-            peb.rotation.set(rand(), rand() * Math.PI, rand());
-            sceneryGroup.add(peb);
-          }
-
-          // Grounded sunlit rocky ridges strictly clear of the track & retaining walls (full radius check)
-          const dist = 24 + rand() * 24;
-          const mx = pose.x + pose.rightX * side * dist;
-          const mz = pose.z + pose.rightZ * side * dist;
-          const mRad = 14 + rand() * 16;
-          if (!isNearTrack(mx, mz, mRad * 1.18)) {
-            const mHeight = 16 + rand() * 24;
-            const peak = new THREE.Mesh(ridgeGeo, placed % 2 === 0 ? mountainMatA : mountainMatB);
-            peak.scale.set(mRad * 1.15, mHeight, mRad * (0.85 + rand() * 0.4));
-            peak.position.set(mx, mHeight * 0.44 - 2.2, mz);
-            peak.rotation.y = rand() * Math.PI;
-            sceneryGroup.add(peak);
-          }
-
-          // Location-unique Ground Props per Solo World (7 distinct ground biomes!)
-          const soloGroundKit = (worldConfig.id - 1) % 7;
-          if (placed % 2 === 0) {
-            const tx = pose.x + pose.rightX * side * (SOLO_WALL_OFFSET + 4.5 + rand() * 6);
-            const tz = pose.z + pose.rightZ * side * (SOLO_WALL_OFFSET + 4.5 + rand() * 6);
-            if (!isNearTrack(tx, tz, 3.0)) {
-              const prop = new THREE.Group();
-              prop.position.set(tx, -1.85, tz);
-              if (soloWorld.groundTheme === 'snow_ice' || soloGroundKit === 3) {
-                // Alpine glacier ice spire + snow pine
-                const spire = new THREE.Mesh(treeCrownGeo, iceMat);
-                spire.scale.set(1.2, 2.2, 1.2);
-                spire.position.y = 3.8;
-                prop.add(spire);
-                const tree = new THREE.Mesh(treeCrownGeo, treeMat);
-                tree.position.set(side * 2.5, 2.2, 0);
-                prop.add(tree);
-              } else if (soloGroundKit === 1) {
-                // Desert sandstone mesa + saguaro cactus
-                const mesa = new THREE.Mesh(
-                  trackGeo(new THREE.CylinderGeometry(2.6, 3.8, 3.4, 7)),
-                  mountainMatA,
-                );
-                mesa.position.y = 1.7;
-                prop.add(mesa);
-                const cac = new THREE.Mesh(cactusTrunkGeo, cactusMat);
-                cac.scale.set(1.4, 2.2, 1.4);
-                cac.position.set(-side * 2.8, 1.6, 1.2);
-                prop.add(cac);
-              } else if (soloGroundKit === 2) {
-                // Coastal lighthouse / striped harbor beacon
-                const base = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.1, 1.4, 5.2, 8)), barrierWhiteMat);
-                base.position.y = 2.6;
-                prop.add(base);
-                const band = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.22, 1.28, 1.4, 8)), toriiRedMat);
-                band.position.y = 3.4;
-                prop.add(band);
-                const lamp = new THREE.Mesh(beaconGeo, beaconAmberMat);
-                lamp.scale.set(3.2, 3.0, 3.2);
-                lamp.position.y = 5.4;
-                prop.add(lamp);
-              } else if (soloGroundKit === 4) {
-                // Industrial silo & crane tower silhouette
-                const silo = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.8, 1.8, 7.2, 10)), steelMat);
-                silo.position.y = 3.6;
-                prop.add(silo);
-                const cap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.9, 1.8, 10)), beaconAmberMat);
-                cap.position.y = 8.0;
-                prop.add(cap);
-              } else if (soloGroundKit === 5) {
-                // Volcanic basalt column with warm magma vent
-                const col = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.2, 1.7, 6.2, 6)), lavaRockMat);
-                col.position.y = 3.1;
-                prop.add(col);
-                const ember = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.95, 8, 8)), lavaGlowMat);
-                ember.position.y = 6.3;
-                prop.add(ember);
-              } else if (soloWorld.groundTheme === 'park_grass' || soloGroundKit === 6) {
-                // Broadleaf park tree + shrine lantern
-                const trunk = new THREE.Mesh(treeTrunkGeo, barkMat);
-                trunk.position.y = 1.1;
-                prop.add(trunk);
-                const crown = new THREE.Mesh(puffGeo, treeMat);
-                crown.scale.set(2.2, 1.9, 2.2);
-                crown.position.y = 3.3;
-                prop.add(crown);
-                const lant = new THREE.Mesh(lanternBodyGeo, toriiRedMat);
-                lant.position.set(-side * 2.2, 0.8, 0.6);
-                prop.add(lant);
-              } else {
-                // Classic canyon evergreen pine
-                const trunk = new THREE.Mesh(treeTrunkGeo, barkMat);
-                trunk.position.y = 1.1;
-                prop.add(trunk);
-                const crown = new THREE.Mesh(treeCrownGeo, treeMat);
-                crown.position.y = 3.5;
-                prop.add(crown);
+          if (soloCorridorStyle === 'spillway_dam') {
+            // Scattered pebbles in side trench + sunlit canyon ridges
+            const px = pose.x + pose.rightX * side * (SOLO_VISUAL_WIDTH * 0.5 + 0.9 + rand() * 1.9);
+            const pz = pose.z + pose.rightZ * side * (SOLO_VISUAL_WIDTH * 0.5 + 0.9 + rand() * 1.9);
+            if (!isOnDeckSurface(px, pz, SOLO_VISUAL_WIDTH * 0.5 + 0.45)) {
+              const peb = new THREE.Mesh(pebbleGeo, pebbleMat);
+              peb.position.set(px, -1.62, pz);
+              peb.scale.set(0.6 + rand() * 0.8, 0.45 + rand() * 0.4, 0.6 + rand() * 0.8);
+              peb.rotation.set(rand(), rand() * Math.PI, rand());
+              sceneryGroup.add(peb);
+            }
+            const dist = 24 + rand() * 24;
+            const mx = pose.x + pose.rightX * side * dist;
+            const mz = pose.z + pose.rightZ * side * dist;
+            const mRad = 14 + rand() * 16;
+            if (!isNearTrack(mx, mz, mRad * 1.18)) {
+              const mHeight = 16 + rand() * 24;
+              const peak = new THREE.Mesh(ridgeGeo, placed % 2 === 0 ? mountainMatA : mountainMatB);
+              peak.scale.set(mRad * 1.15, mHeight, mRad * (0.85 + rand() * 0.4));
+              peak.position.set(mx, mHeight * 0.44 - 2.2, mz);
+              peak.rotation.y = rand() * Math.PI;
+              sceneryGroup.add(peak);
+            }
+          } else if (soloCorridorStyle === 'open_highway_rails') {
+            // Open modern city skyline towers flanking the elevated road (NO mountains!)
+            const dist = 16 + rand() * 26;
+            const bx = pose.x + pose.rightX * side * dist;
+            const bz = pose.z + pose.rightZ * side * dist;
+            const bw = 9 + rand() * 11;
+            const bd = 10 + rand() * 12;
+            const bh = 18 + rand() * 38;
+            if (!isNearTrack(bx, bz, Math.max(bw, bd) * 0.78 + 3.2)) {
+              const tower = new THREE.Mesh(
+                trackGeo(makeFacadeBoxGeometry(bw, bh, bd, 12, 12)),
+                buildingMaterials[placed % buildingMaterials.length],
+              );
+              tower.position.set(bx, bh * 0.5 - 2.0, bz);
+              tower.rotation.y = pose.yaw;
+              tower.castShadow = true;
+              tower.receiveShadow = true;
+              sceneryGroup.add(tower);
+              if (placed % 3 === 0) {
+                const spire = new THREE.Mesh(edgeAntennaGeo, steelMat);
+                spire.scale.set(1.6, 2.2, 1.6);
+                spire.position.set(bx, bh - 2.0 + 3.8, bz);
+                sceneryGroup.add(spire);
               }
-              sceneryGroup.add(prop);
+            }
+          } else if (soloCorridorStyle === 'forest_valley') {
+            // Rolling lush emerald hills + dense clusters of pine & round broadleaf trees
+            const hDist = 26 + rand() * 24;
+            const hx = pose.x + pose.rightX * side * hDist;
+            const hz = pose.z + pose.rightZ * side * hDist;
+            const hRad = 18 + rand() * 18;
+            if (!isNearTrack(hx, hz, hRad * 0.92 + 3.5)) {
+              const hHeight = 9 + rand() * 13;
+              const hill = new THREE.Mesh(hillDomeGeo, placed % 2 === 0 ? hillMatA : hillMatB);
+              hill.scale.set(hRad, hHeight, hRad * 0.9);
+              hill.position.set(hx, -2.0, hz);
+              sceneryGroup.add(hill);
+            }
+            const tx = pose.x + pose.rightX * side * (9.5 + rand() * 10);
+            const tz = pose.z + pose.rightZ * side * (9.5 + rand() * 10);
+            if (!isNearTrack(tx, tz, 4.0)) {
+              const tree = new THREE.Group();
+              tree.position.set(tx, -1.85, tz);
+              const ts = 0.95 + rand() * 0.85;
+              tree.scale.setScalar(ts);
+              const trunk = new THREE.Mesh(treeTrunkGeo, barkMat);
+              trunk.position.y = 1.4;
+              tree.add(trunk);
+              if (placed % 2 === 0) {
+                const c1 = new THREE.Mesh(treeCrownGeo, treeMat);
+                c1.position.y = 3.6;
+                tree.add(c1);
+                const c2 = new THREE.Mesh(treeCrownGeo, hillMatA);
+                c2.scale.set(0.76, 0.78, 0.76);
+                c2.position.y = 5.5;
+                tree.add(c2);
+              } else {
+                const crown = new THREE.Mesh(puffGeo, hillMatA);
+                crown.scale.set(2.3, 1.9, 2.3);
+                crown.position.y = 3.6;
+                tree.add(crown);
+              }
+              sceneryGroup.add(tree);
+            }
+          } else if (soloCorridorStyle === 'desert_mesa') {
+            // Layered flat-topped terraced red-rock mesas + saguaro cacti
+            const mDist = 24 + rand() * 24;
+            const mx = pose.x + pose.rightX * side * mDist;
+            const mz = pose.z + pose.rightZ * side * mDist;
+            const mRad = 12 + rand() * 13;
+            if (!isNearTrack(mx, mz, mRad * 1.05 + 3.0)) {
+              addMesaCluster(sceneryGroup, mx, mz, mRad, 15 + rand() * 20, rand() * Math.PI);
+            }
+            if (placed % 2 === 0) {
+              const cx = pose.x + pose.rightX * side * (9.2 + rand() * 8);
+              const cz = pose.z + pose.rightZ * side * (9.2 + rand() * 8);
+              if (!isNearTrack(cx, cz, 3.0)) {
+                const cac = new THREE.Mesh(cactusTrunkGeo, cactusMat);
+                cac.scale.set(1.5, 2.5, 1.5);
+                cac.position.set(cx, 0.0, cz);
+                sceneryGroup.add(cac);
+              }
+            }
+          } else if (soloCorridorStyle === 'harbor_boardwalk') {
+            // Wide open ocean channel: floating buoys, sailboats & striped coastal lighthouses (ZERO mountains!)
+            const ox = pose.x + pose.rightX * side * (11.5 + rand() * 22);
+            const oz = pose.z + pose.rightZ * side * (11.5 + rand() * 22);
+            if (!isNearTrack(ox, oz, 5.5)) {
+              if (placed % 4 === 0) {
+                const lh = new THREE.Group();
+                lh.position.set(ox, -1.8, oz);
+                const base = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.5, 2.0, 9.2, 8)), barrierWhiteMat);
+                base.position.y = 4.6;
+                lh.add(base);
+                const band = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.68, 1.82, 2.1, 8)), toriiRedMat);
+                band.position.y = 5.4;
+                lh.add(band);
+                const lamp = new THREE.Mesh(beaconGeo, beaconAmberMat);
+                lamp.scale.set(4.0, 4.0, 4.0);
+                lamp.position.y = 9.5;
+                lh.add(lamp);
+                sceneryGroup.add(lh);
+              } else if (placed % 2 === 0) {
+                addSailboat(sceneryGroup, ox, oz, pose.yaw + (rand() - 0.5) * 0.9, 1.0 + rand() * 0.55);
+              } else {
+                const buoy = new THREE.Group();
+                buoy.position.set(ox, -1.1, oz);
+                const body = new THREE.Mesh(
+                  trackGeo(new THREE.CylinderGeometry(0.65, 0.85, 1.8, 8)),
+                  placed % 3 === 0 ? toriiRedMat : barrierWhiteMat,
+                );
+                buoy.add(body);
+                const top = new THREE.Mesh(beaconGeo, beaconAmberMat);
+                top.scale.set(2.0, 2.0, 2.0);
+                top.position.y = 1.25;
+                buoy.add(top);
+                sceneryGroup.add(buoy);
+              }
+            }
+          } else if (soloCorridorStyle === 'industrial_yard') {
+            // Stacked ribbed shipping containers, cylindrical silos & steel lattice crane towers
+            const ix = pose.x + pose.rightX * side * (13.5 + rand() * 14);
+            const iz = pose.z + pose.rightZ * side * (13.5 + rand() * 14);
+            if (!isNearTrack(ix, iz, 7.2)) {
+              if (placed % 3 === 0) {
+                const stack = new THREE.Group();
+                stack.position.set(ix, -1.85, iz);
+                stack.rotation.y = pose.yaw + (side > 0 ? 0.08 : -0.08);
+                const layers = 2 + (placed % 3);
+                for (let ly = 0; ly < layers; ly++) {
+                  const box = new THREE.Mesh(containerGeo, containerMats[(placed + ly) % containerMats.length]);
+                  box.position.y = 1.55 + ly * 3.12;
+                  box.castShadow = true;
+                  box.receiveShadow = true;
+                  stack.add(box);
+                }
+                sceneryGroup.add(stack);
+              } else if (placed % 3 === 1) {
+                const siloGroup = new THREE.Group();
+                siloGroup.position.set(ix, -1.85, iz);
+                const cyl = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(2.6, 2.6, 12, 12)), steelMat);
+                cyl.position.y = 6.0;
+                siloGroup.add(cyl);
+                const cap = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(2.75, 2.5, 12)), beaconAmberMat);
+                cap.position.y = 13.2;
+                siloGroup.add(cap);
+                sceneryGroup.add(siloGroup);
+              } else {
+                const crane = new THREE.Group();
+                crane.position.set(ix, -1.85, iz);
+                crane.rotation.y = pose.yaw;
+                const mast = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.4, 24, 1.4)), hazardPipeMat);
+                mast.position.y = 12;
+                crane.add(mast);
+                const jib = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(18, 1.1, 1.1)), beaconAmberMat);
+                jib.position.set(-side * 5.0, 23.6, 0);
+                crane.add(jib);
+                sceneryGroup.add(crane);
+              }
+            }
+          } else if (soloCorridorStyle === 'glacier_ice_pass') {
+            // Smooth white snow hills + faceted translucent cyan-white glacier ice spires
+            const dist = 20 + rand() * 22;
+            const gx = pose.x + pose.rightX * side * dist;
+            const gz = pose.z + pose.rightZ * side * dist;
+            if (!isNearTrack(gx, gz, 9.5)) {
+              if (placed % 2 === 0) {
+                const spire = new THREE.Mesh(iceSpireGeo, glacierCrystalMat);
+                const sw = 3.8 + rand() * 4.5;
+                const sh = 7.5 + rand() * 11;
+                spire.scale.set(sw, sh, sw * 0.8);
+                spire.position.set(gx, sh * 1.1 - 2.0, gz);
+                spire.rotation.set((rand() - 0.5) * 0.2, rand() * Math.PI, -side * 0.14);
+                sceneryGroup.add(spire);
+              } else {
+                const drift = new THREE.Mesh(hillDomeGeo, snowHillMat);
+                const dr = 14 + rand() * 14;
+                drift.scale.set(dr, 7 + rand() * 7, dr * 0.9);
+                drift.position.set(gx, -2.0, gz);
+                sceneryGroup.add(drift);
+              }
+            }
+            if (placed % 2 === 1) {
+              const tx = pose.x + pose.rightX * side * (9.5 + rand() * 7);
+              const tz = pose.z + pose.rightZ * side * (9.5 + rand() * 7);
+              if (!isNearTrack(tx, tz, 3.5)) {
+                const pine = new THREE.Mesh(treeCrownGeo, treeMat);
+                pine.scale.set(1.1, 1.85, 1.1);
+                pine.position.set(tx, 1.5, tz);
+                sceneryGroup.add(pine);
+              }
+            }
+          } else {
+            // ancient_ruins: stepped stone ziggurats, obelisks & Mediterranean cypress trees
+            const rx = pose.x + pose.rightX * side * (16 + rand() * 20);
+            const rz = pose.z + pose.rightZ * side * (16 + rand() * 20);
+            if (!isNearTrack(rx, rz, 8.5)) {
+              if (placed % 3 === 0) {
+                const zig = new THREE.Group();
+                zig.position.set(rx, -1.9, rz);
+                zig.rotation.y = pose.yaw;
+                for (let st = 0; st < 4; st++) {
+                  const sSize = 13 - st * 2.6;
+                  const block = new THREE.Mesh(
+                    trackGeo(new THREE.BoxGeometry(sSize, 3.1, sSize)),
+                    st % 2 === 0 ? ruinStoneMat : ruinDarkMat,
+                  );
+                  block.position.y = 1.55 + st * 3.1;
+                  zig.add(block);
+                }
+                sceneryGroup.add(zig);
+              } else if (placed % 3 === 1) {
+                const ob = new THREE.Group();
+                ob.position.set(rx, -1.9, rz);
+                const shaft = new THREE.Mesh(obeliskGeo, ruinStoneMat);
+                shaft.position.y = 5.75;
+                ob.add(shaft);
+                const tip = new THREE.Mesh(obeliskTipGeo, soloLampMat ?? ruinDarkMat);
+                tip.position.y = 12.2;
+                ob.add(tip);
+                sceneryGroup.add(ob);
+              } else {
+                const cyp = new THREE.Mesh(cypressGeo, hillMatB);
+                cyp.scale.setScalar(1.3 + rand() * 0.6);
+                cyp.position.set(rx, 2.2, rz);
+                sceneryGroup.add(cyp);
+              }
             }
           }
           placed++;
@@ -3140,72 +3722,124 @@ export function buildThemedWorld(
       }
     }
 
-    // Iconic Sunlit Craggy Canyon Mountain Range + Concrete Hydroelectric Dam Wall strictly beyond minTrackZ
+    // Unique Horizon Landmark beyond minTrackZ matching soloCorridorStyle
     const horizonGroup = new THREE.Group();
     horizonGroup.position.set(xAtMinZ, -2.0, minTrackZ - 64);
     horizonGroup.rotation.y = 0;
 
-    if (soloWorld.hasDamHorizon && groundedWallMat && groundedBlockSideMat) {
-      const damBody = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(108, 20, 10)),
-        groundedWallMat,
-      );
-      damBody.position.set(0, 9.5, 0);
-      damBody.rotation.x = 0.2;
-      horizonGroup.add(damBody);
-
-      const damCrest = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(112, 2.4, 6.5)),
-        groundedBlockSideMat,
-      );
-      damCrest.position.set(0, 19.6, -2.0);
-      horizonGroup.add(damCrest);
-
-      const buttressGeo = trackGeo(new THREE.BoxGeometry(2.8, 5.4, 5.5));
-      for (let bx = -38; bx <= 38; bx += 9.5) {
-        const b = new THREE.Mesh(buttressGeo, groundedBlockSideMat);
-        b.position.set(bx, 20.4, -1.4);
-        horizonGroup.add(b);
+    if (soloCorridorStyle === 'spillway_dam') {
+      if (soloWorld.hasDamHorizon && groundedWallMat && groundedBlockSideMat) {
+        const damBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(108, 20, 10)), groundedWallMat);
+        damBody.position.set(0, 9.5, 0);
+        damBody.rotation.x = 0.2;
+        horizonGroup.add(damBody);
+        const damCrest = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(112, 2.4, 6.5)), groundedBlockSideMat);
+        damCrest.position.set(0, 19.6, -2.0);
+        horizonGroup.add(damCrest);
+        const buttressGeo = trackGeo(new THREE.BoxGeometry(2.8, 5.4, 5.5));
+        for (let bx = -38; bx <= 38; bx += 9.5) {
+          const b = new THREE.Mesh(buttressGeo, groundedBlockSideMat);
+          b.position.set(bx, 20.4, -1.4);
+          horizonGroup.add(b);
+        }
       }
-    }
-
-    const peakDefs: [number, number, number, number][] = [
-      [-64, -14, 44, 42],
-      [-34, -22, 50, 54],
-      [-6, -26, 46, 48],
-      [24, -22, 48, 52],
-      [56, -14, 46, 44],
-      [-18, -36, 62, 62],
-      [18, -34, 58, 58],
-    ];
-    for (let p = 0; p < peakDefs.length; p++) {
-      const [px, pz, pr, ph] = peakDefs[p];
-      const mPeak = new THREE.Mesh(ridgeGeo, p % 2 === 0 ? mountainMatA : mountainMatB);
-      mPeak.scale.set(pr, ph, pr * 0.68);
-      mPeak.position.set(px, ph * 0.44, pz);
-      mPeak.rotation.y = p * 1.15;
-      horizonGroup.add(mPeak);
-    }
-
-    // Scenic canyon backdrop peaks in safe empty pockets ahead of start so horizon is framed without touching any segment
-    const startBackdropCandidates: [number, number, number, number][] = [
-      [-54, -108, 32, 34],
-      [-18, -118, 34, 38],
-      [18, -118, 34, 38],
-      [54, -108, 32, 34],
-      [-76, -155, 38, 42],
-      [-28, -168, 40, 46],
-      [28, -168, 40, 46],
-      [76, -155, 38, 42],
-    ];
-    for (let k = 0; k < startBackdropCandidates.length; k++) {
-      const [px, pz, pr, ph] = startBackdropCandidates[k];
-      if (!isNearTrack(px, pz, pr * 1.25)) {
-        const bgPeak = new THREE.Mesh(ridgeGeo, k % 2 === 0 ? mountainMatA : mountainMatB);
-        bgPeak.scale.set(pr, ph, pr * 0.72);
-        bgPeak.position.set(px, ph * 0.44 - 2.2, pz);
-        bgPeak.rotation.y = k * 0.9;
-        sceneryGroup.add(bgPeak);
+      const peakDefs: [number, number, number, number][] = [
+        [-64, -14, 44, 42], [-34, -22, 50, 54], [-6, -26, 46, 48],
+        [24, -22, 48, 52], [56, -14, 46, 44], [-18, -36, 62, 62], [18, -34, 58, 58],
+      ];
+      for (let p = 0; p < peakDefs.length; p++) {
+        const [px, pz, pr, ph] = peakDefs[p];
+        const mPeak = new THREE.Mesh(ridgeGeo, p % 2 === 0 ? mountainMatA : mountainMatB);
+        mPeak.scale.set(pr, ph, pr * 0.68);
+        mPeak.position.set(px, ph * 0.44, pz);
+        mPeak.rotation.y = p * 1.15;
+        horizonGroup.add(mPeak);
+      }
+    } else if (soloCorridorStyle === 'open_highway_rails') {
+      // Grand sunlit distant city skyline wall
+      const heights = [42, 68, 52, 86, 60, 74, 48, 64, 38];
+      for (let h = 0; h < heights.length; h++) {
+        const bw = 16;
+        const bh = heights[h];
+        const tower = new THREE.Mesh(
+          trackGeo(makeFacadeBoxGeometry(bw, bh, 16, 12, 12)),
+          buildingMaterials[h % buildingMaterials.length],
+        );
+        tower.position.set((h - 4) * 19, bh * 0.5, -18 - (h % 2) * 14);
+        horizonGroup.add(tower);
+      }
+    } else if (soloCorridorStyle === 'forest_valley') {
+      // Rolling emerald horizon hills + grand wooden temple gate silhouette
+      for (let h = -3; h <= 3; h++) {
+        const r = 34 + (Math.abs(h) % 2) * 12;
+        const hill = new THREE.Mesh(hillDomeGeo, Math.abs(h) % 2 === 0 ? hillMatA : hillMatB);
+        hill.scale.set(r, 22 + (h === 0 ? 12 : 4), r * 0.72);
+        hill.position.set(h * 28, 0, -20);
+        horizonGroup.add(hill);
+      }
+    } else if (soloCorridorStyle === 'desert_mesa') {
+      // Iconic giant natural red-rock arch flanked by terraced sandstone mesas
+      const arch = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(32, 6.5, 8, 24, Math.PI)), mesaTierMats[0]);
+      arch.position.set(0, 2, -16);
+      horizonGroup.add(arch);
+      addMesaCluster(horizonGroup, -54, -18, 28, 44, 0.4);
+      addMesaCluster(horizonGroup, 54, -18, 30, 48, 1.1);
+    } else if (soloCorridorStyle === 'harbor_boardwalk') {
+      // Grand twin-tower ocean suspension bridge spanning the entire horizon
+      const deck = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(160, 2.4, 8)), steelMat);
+      deck.position.set(0, 14, -18);
+      horizonGroup.add(deck);
+      for (const sx of [-42, 42]) {
+        const tower = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(5.5, 48, 6.5)), toriiRedMat);
+        tower.position.set(sx, 24, -18);
+        horizonGroup.add(tower);
+      }
+      const cableArc = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(42, 0.85, 6, 28, Math.PI)), steelMat);
+      cableArc.position.set(0, 44, -18);
+      cableArc.rotation.z = Math.PI;
+      cableArc.scale.set(1, 0.56, 1);
+      horizonGroup.add(cableArc);
+      addSailboat(horizonGroup, -18, 8, 0.5, 2.0);
+      addSailboat(horizonGroup, 22, 12, -0.4, 2.2);
+    } else if (soloCorridorStyle === 'industrial_yard') {
+      // Distant steel refinery towers, factory smokestacks & massive port cranes
+      for (let sx = -56; sx <= 56; sx += 28) {
+        const stack = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.0, 4.4, 48, 10)), groundedBlockSideMat ?? steelMat);
+        stack.position.set(sx, 24, -20);
+        horizonGroup.add(stack);
+        const ring = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(3.5, 3.5, 3.2, 10)), toriiRedMat);
+        ring.position.set(sx, 41, -20);
+        horizonGroup.add(ring);
+      }
+      const gantry = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(92, 3.0, 4.5)), beaconAmberMat);
+      gantry.position.set(0, 32, -8);
+      horizonGroup.add(gantry);
+    } else if (soloCorridorStyle === 'glacier_ice_pass') {
+      // Twin crystalline frost peaks framing a glowing glacier arch
+      const iceArch = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(28, 5.2, 6, 22, Math.PI)), glacierCrystalMat);
+      iceArch.position.set(0, 2, -16);
+      horizonGroup.add(iceArch);
+      for (const [px, ph] of [[-52, 54], [-22, 42], [22, 44], [52, 58]] as [number, number][]) {
+        const peak = new THREE.Mesh(iceSpireGeo, px % 4 === 0 ? snowHillMat : glacierCrystalMat);
+        peak.scale.set(20, ph * 0.65, 16);
+        peak.position.set(px, ph * 0.42, -26);
+        horizonGroup.add(peak);
+      }
+    } else {
+      // ancient_ruins: grand multi-arch Roman/temple stone aqueduct across the horizon
+      const topBeam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(132, 4.2, 7.5)), ruinStoneMat);
+      topBeam.position.set(0, 26, -18);
+      horizonGroup.add(topBeam);
+      for (let ax = -56; ax <= 56; ax += 18.6) {
+        const pier = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(4.8, 28, 7.2)), ruinDarkMat);
+        pier.position.set(ax, 13, -18);
+        horizonGroup.add(pier);
+      }
+      for (const sx of [-48, 48]) {
+        const pyr = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(24, 34, 4)), ruinStoneMat);
+        pyr.position.set(sx, 17, -42);
+        pyr.rotation.y = Math.PI / 4;
+        horizonGroup.add(pyr);
       }
     }
 

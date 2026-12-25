@@ -59,6 +59,16 @@ export type GroundEnvironmentTheme =
   | 'snow_ice'
   | 'wet_night_urban';
 
+export type CorridorStyle =
+  | 'spillway_dam'
+  | 'open_highway_rails'
+  | 'forest_valley'
+  | 'desert_mesa'
+  | 'harbor_boardwalk'
+  | 'industrial_yard'
+  | 'glacier_ice_pass'
+  | 'ancient_ruins';
+
 export type CourseBlockStyle =
   | 'concrete_block'
   | 'rusted_car'
@@ -105,6 +115,7 @@ export interface SoloChaseWorldDef {
   chaserTheme: ChaserVisualTheme;
   courseTheme: string;
   groundTheme: GroundEnvironmentTheme;
+  corridorStyle: CorridorStyle;
   blockStyle: CourseBlockStyle;
   hasWater: boolean;
   hasDamHorizon: boolean;
@@ -1250,6 +1261,70 @@ const RAW_GROUNDED_WORLDS: RawGroundedWorldSeed[] = [
 // Normalize World 42 headgear safely to beanie (clean civilian artist cap)
 RAW_GROUNDED_WORLDS[41].headgear = 'beanie';
 
+const CORRIDOR_STYLE_BY_WORLD_ID: Record<number, CorridorStyle> = {
+  1: 'spillway_dam',
+  2: 'industrial_yard',
+  3: 'open_highway_rails',
+  4: 'forest_valley',
+  5: 'ancient_ruins',
+  6: 'desert_mesa',
+  7: 'harbor_boardwalk',
+  8: 'industrial_yard',
+  9: 'harbor_boardwalk',
+  10: 'open_highway_rails',
+  11: 'open_highway_rails',
+  12: 'industrial_yard',
+  13: 'forest_valley',
+  14: 'desert_mesa',
+  15: 'glacier_ice_pass',
+  16: 'industrial_yard',
+  17: 'open_highway_rails',
+  18: 'ancient_ruins',
+  19: 'desert_mesa',
+  20: 'forest_valley',
+  21: 'desert_mesa',
+  22: 'open_highway_rails',
+  23: 'industrial_yard',
+  24: 'harbor_boardwalk',
+  25: 'forest_valley',
+  26: 'harbor_boardwalk',
+  27: 'desert_mesa',
+  28: 'harbor_boardwalk',
+  29: 'desert_mesa',
+  30: 'ancient_ruins',
+  31: 'open_highway_rails',
+  32: 'desert_mesa',
+  33: 'open_highway_rails',
+  34: 'industrial_yard',
+  35: 'forest_valley',
+  36: 'forest_valley',
+  37: 'desert_mesa',
+  38: 'glacier_ice_pass',
+  39: 'open_highway_rails',
+  40: 'ancient_ruins',
+  41: 'spillway_dam',
+  42: 'forest_valley',
+  43: 'open_highway_rails',
+  44: 'forest_valley',
+  45: 'ancient_ruins',
+  46: 'open_highway_rails',
+  47: 'ancient_ruins',
+  48: 'glacier_ice_pass',
+  49: 'harbor_boardwalk',
+  50: 'spillway_dam',
+};
+
+function resolveCorridorStyle(raw: RawGroundedWorldSeed): CorridorStyle {
+  const mapped = CORRIDOR_STYLE_BY_WORLD_ID[raw.id];
+  if (mapped) return mapped;
+  if (raw.hasDamHorizon) return 'spillway_dam';
+  if (raw.groundTheme === 'snow_ice') return 'glacier_ice_pass';
+  if (raw.groundTheme === 'dirt_canyon') return 'desert_mesa';
+  if (raw.groundTheme === 'park_grass') return 'forest_valley';
+  if (raw.groundTheme === 'spillway_water') return 'harbor_boardwalk';
+  return 'open_highway_rails';
+}
+
 export const SOLO_CHASE_WORLDS: SoloChaseWorldDef[] = RAW_GROUNDED_WORLDS.map((raw) => {
   const preset = THEME_PRESETS[raw.groundTheme];
   return {
@@ -1273,6 +1348,7 @@ export const SOLO_CHASE_WORLDS: SoloChaseWorldDef[] = RAW_GROUNDED_WORLDS.map((r
     },
     courseTheme: raw.courseTheme,
     groundTheme: raw.groundTheme,
+    corridorStyle: resolveCorridorStyle(raw),
     blockStyle: raw.blockStyle,
     hasWater: Boolean(raw.hasWater),
     hasDamHorizon: Boolean(raw.hasDamHorizon),

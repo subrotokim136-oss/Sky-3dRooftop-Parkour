@@ -2137,6 +2137,50 @@ test('Opening obstacles give generous reaction runway and sky dome uses GLSL atm
   w1Built.dispose();
 });
 
+test('Solo Parkour worlds use 8 distinct CorridorStyle environments instead of one canyon mountain wall', () => {
+  const styles = new Set(SOLO_CHASE_WORLDS.map((w) => w.corridorStyle));
+  assert.equal(styles.size, 8, `Expected 8 unique corridor styles, got ${Array.from(styles).join(', ')}`);
+
+  const spillwayCount = SOLO_CHASE_WORLDS.filter((w) => w.corridorStyle === 'spillway_dam').length;
+  assert.ok(spillwayCount <= 5, `Only a minority of worlds should use spillway_dam (got ${spillwayCount}/50)`);
+
+  // Ensure consecutive opening worlds (W1..W7) all showcase distinct corridor architectures
+  const openingStyles = new Set([1, 2, 3, 4, 5, 6, 7].map((id) => getSoloChaseWorld(id).corridorStyle));
+  assert.equal(openingStyles.size, 7, 'Worlds 1 through 7 should each have a unique corridor style');
+
+  const mkDummyTex = () => new THREE.Texture() as unknown as THREE.CanvasTexture;
+  const dummyTextures: ProceduralTextureSet = {
+    rooftopDeck: mkDummyTex(),
+    rooftopBump: mkDummyTex(),
+    woodPlank: mkDummyTex(),
+    hazardPipe: mkDummyTex(),
+    speedRamp: mkDummyTex(),
+    chevronLeft: mkDummyTex(),
+    chevronRight: mkDummyTex(),
+    checkeredBanner: mkDummyTex(),
+    startLineBanner: mkDummyTex(),
+    mysteryCube: mkDummyTex(),
+    contactShadow: mkDummyTex(),
+    sunbeam: mkDummyTex(),
+    acUnitMetal: mkDummyTex(),
+    crateWood: mkDummyTex(),
+    barrierStripe: mkDummyTex(),
+    coinFace: mkDummyTex(),
+    buildingFacades: [mkDummyTex(), mkDummyTex(), mkDummyTex()],
+    dispose() {},
+  };
+
+  // Build one world for every single CorridorStyle (including W15 glacier_ice_pass)
+  for (const worldId of [1, 2, 3, 4, 5, 6, 7, 15]) {
+    const sw = getSoloChaseWorld(worldId);
+    const track = buildWorldTrack(worldId, 1, true);
+    const cfg = getCareerWorldConfig(worldId, 1);
+    const built = buildThemedWorld(track, dummyTextures, cfg);
+    assert.ok(built.worldGroup.children.length > 0, `Built world W${worldId} (${sw.corridorStyle}) has 3D geometry`);
+    built.dispose();
+  }
+});
+
 
 
 
