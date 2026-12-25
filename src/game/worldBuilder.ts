@@ -247,30 +247,74 @@ export function buildThemedWorld(
     return m;
   };
 
-  // 1. Dynamic World-Themed Sky Dome
-  const skyGeo = trackGeo(new THREE.SphereGeometry(340, 20, 14));
-  const skyPos = skyGeo.attributes.position;
-  const skyColors = new Float32Array(skyPos.count * 3);
+  // 1. AAA GLSL Atmospheric Sky Dome Shader (smooth zenith -> mid -> horizon + celestial scattering)
+  const skyGeo = trackGeo(new THREE.SphereGeometry(360, 28, 20));
   const topCol = new THREE.Color(worldConfig.skyTop);
   const midCol = new THREE.Color(worldConfig.skyMid);
   const horCol = new THREE.Color(worldConfig.skyHorizon);
-  const tmpCol = new THREE.Color();
 
-  for (let i = 0; i < skyPos.count; i++) {
-    const ny = THREE.MathUtils.clamp(skyPos.getY(i) / 340, -0.2, 1);
-    if (ny > 0.25) {
-      tmpCol.lerpColors(midCol, topCol, (ny - 0.25) / 0.75);
-    } else {
-      tmpCol.lerpColors(horCol, midCol, Math.max(0, (ny + 0.05) / 0.3));
-    }
-    skyColors[i * 3] = tmpCol.r;
-    skyColors[i * 3 + 1] = tmpCol.g;
-    skyColors[i * 3 + 2] = tmpCol.b;
-  }
-  skyGeo.setAttribute('color', new THREE.BufferAttribute(skyColors, 3));
+  // Determine whether this world is a Night/Dusk/Moon-primary sky or a Radiant Sun-primary sky
+  const topLum = 0.299 * topCol.r + 0.587 * topCol.g + 0.114 * topCol.b;
+  const isNightSky =
+    topLum < 0.19 ||
+    worldConfig.sceneryStyle === 'cyber' ||
+    worldConfig.sceneryStyle === 'cosmic' ||
+    worldConfig.sceneryStyle === 'space' ||
+    worldConfig.sceneryStyle === 'arcade' ||
+    worldConfig.sceneryStyle === 'spooky' ||
+    worldConfig.sceneryStyle === 'glacier';
+
+  // Hero celestial position high in the clear upper sky ahead on -Z above clouds & buildings
+  const heroCelestialDir = new THREE.Vector3(
+    isNightSky ? -0.24 : 0.22,
+    isNightSky ? 0.34 : 0.31,
+    -0.91,
+  ).normalize();
+
+  const accentCol = new THREE.Color(worldConfig.accentHex);
+  const skyScatterCol = isNightSky
+    ? new THREE.Color(0x93c5fd).lerp(accentCol, 0.28)
+    : new THREE.Color(0xffe4a1).lerp(new THREE.Color(worldConfig.sunColor), 0.45);
+
   const skyMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      vertexColors: true,
+    new THREE.ShaderMaterial({
+      uniforms: {
+        uTopColor: { value: topCol },
+        uMidColor: { value: midCol },
+        uHorizonColor: { value: horCol },
+        uScatterColor: { value: skyScatterCol },
+        uCelestialDir: { value: heroCelestialDir },
+        uScatterStrength: { value: isNightSky ? 0.28 : 0.48 },
+      },
+      vertexShader: `
+        varying vec3 vWorldDir;
+        void main() {
+          vWorldDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTopColor;
+        uniform vec3 uMidColor;
+        uniform vec3 uHorizonColor;
+        uniform vec3 uScatterColor;
+        uniform vec3 uCelestialDir;
+        uniform float uScatterStrength;
+        varying vec3 vWorldDir;
+        void main() {
+          vec3 d = normalize(vWorldDir);
+          float h = clamp(d.y, -0.15, 1.0);
+          vec3 col = mix(uHorizonColor, uMidColor, smoothstep(-0.04, 0.24, h));
+          col = mix(col, uTopColor, smoothstep(0.22, 0.78, h));
+          float glow = pow(max(dot(d, normalize(uCelestialDir)), 0.0), 6.0);
+          float tight = pow(max(dot(d, normalize(uCelestialDir)), 0.0), 42.0);
+          col += uScatterColor * (glow * uScatterStrength + tight * 0.55);
+          // Soft horizon atmospheric haze band
+          float band = exp(-abs(h) * 10.0) * 0.22;
+          col = mix(col, uHorizonColor, band);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
       side: THREE.BackSide,
       fog: false,
       depthWrite: false,
@@ -290,7 +334,6 @@ export function buildThemedWorld(
     if (s === 'candy' || s === 'toy') return 0; // golden_balloons
     if (s === 'desert' || s === 'volcano') return 7; // sunset_mesa
     if (s === 'castle' || s === 'origami') return 1; // floating_islands
-    // For city / cyber / solo worlds, rotate deterministically so consecutive worlds NEVER repeat!
     return ((worldConfig.id - 1) * 3 + 2) % 8;
   })();
 
@@ -307,20 +350,262 @@ export function buildThemedWorld(
   const skyBirds: THREE.Group[] = [];
   let auroraMesh: THREE.Mesh | null = null;
   let planetGroup: THREE.Group | null = null;
+  let sunRaySprite: THREE.Sprite | null = null;
+  let starFieldMat: THREE.PointsMaterial | null = null;
 
-  // Celestial Hero Body (positioned clearly ahead on the -Z horizon!)
-  const accentCol = new THREE.Color(worldConfig.accentHex);
+  // Helper: procedural radial glow halo sprite texture (zero external assets!)
+  const createdSkyTextures: THREE.CanvasTexture[] = [];
+  const makeGlowTex = (innerHex: string, midHex: string, withRays = false): THREE.CanvasTexture => {
+    const cv = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    if (!cv) {
+      const dummy = new THREE.CanvasTexture({ width: 1, height: 1 } as HTMLCanvasElement);
+      createdSkyTextures.push(dummy);
+      return dummy;
+    }
+    cv.width = 256;
+    cv.height = 256;
+    const ctx = cv.getContext('2d');
+    if (ctx) {
+      const cx = 128;
+      const cy = 128;
+      const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 126);
+      grad.addColorStop(0, innerHex);
+      grad.addColorStop(0.24, midHex);
+      grad.addColorStop(0.55, withRays ? 'rgba(255,214,102,0.18)' : 'rgba(186,230,253,0.14)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 256);
+
+      if (withRays) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        for (let r = 0; r < 12; r++) {
+          ctx.rotate((Math.PI * 2) / 12);
+          const rayGrad = ctx.createLinearGradient(0, 0, 0, 126);
+          rayGrad.addColorStop(0, 'rgba(255,250,210,0.42)');
+          rayGrad.addColorStop(0.45, 'rgba(253,224,71,0.16)');
+          rayGrad.addColorStop(1, 'rgba(253,224,71,0)');
+          ctx.fillStyle = rayGrad;
+          ctx.beginPath();
+          ctx.moveTo(-6, 12);
+          ctx.lineTo(6, 12);
+          ctx.lineTo(18, 126);
+          ctx.lineTo(-18, 126);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    createdSkyTextures.push(tex);
+    return tex;
+  };
+
+  // Helper: procedural luminous cratered Moon texture
+  const makeMoonTex = (crescent = false): THREE.CanvasTexture => {
+    const cv = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    if (!cv) {
+      const dummy = new THREE.CanvasTexture({ width: 1, height: 1 } as HTMLCanvasElement);
+      createdSkyTextures.push(dummy);
+      return dummy;
+    }
+    cv.width = 256;
+    cv.height = 256;
+    const ctx = cv.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, 256, 256);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(128, 128, 114, 0, Math.PI * 2);
+      ctx.clip();
+
+      const discGrad = ctx.createRadialGradient(104, 96, 14, 128, 128, 118);
+      discGrad.addColorStop(0, '#ffffff');
+      discGrad.addColorStop(0.65, '#f1f5f9');
+      discGrad.addColorStop(1, '#cbd5e1');
+      ctx.fillStyle = discGrad;
+      ctx.fillRect(0, 0, 256, 256);
+
+      // Crisp lunar maria & subtle craters for authentic Moon appearance
+      const craters = [
+        [90, 92, 28, 0.3],
+        [156, 108, 34, 0.26],
+        [118, 160, 24, 0.32],
+        [168, 162, 18, 0.22],
+        [78, 148, 16, 0.22],
+        [136, 70, 14, 0.2],
+        [104, 126, 11, 0.28],
+      ];
+      for (const [cx, cy, rad, alpha] of craters) {
+        const cg = ctx.createRadialGradient(cx - 2, cy - 2, 1, cx, cy, rad);
+        cg.addColorStop(0, `rgba(100,116,139,${alpha})`);
+        cg.addColorStop(0.8, `rgba(148,163,184,${alpha * 0.5})`);
+        cg.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = cg;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      if (crescent) {
+        // Carve out soft translucent shadow lobe for daytime pale crescent moon
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.beginPath();
+        ctx.arc(166, 112, 96, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.94)';
+        ctx.fill();
+        ctx.globalCompositeOperation = 'source-over';
+      }
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    createdSkyTextures.push(tex);
+    return tex;
+  };
+
+  // Camera-tracked Celestial Group: keeps glowing Sun & Moon ALWAYS prominent high in upper sky!
+  const celestialGroup = new THREE.Group();
+  celestialGroup.renderOrder = -1;
+  worldGroup.add(celestialGroup);
+
+  const celestialDist = 250;
+  const heroPos = heroCelestialDir.clone().multiplyScalar(celestialDist);
+
+  // Build Radiant Sun ("rod") — blazing golden sun disc sprite (never flat grey!) + warm corona + rotating rays
+  const makeSunDiscTex = (): THREE.CanvasTexture => {
+    const cv = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    if (!cv) {
+      const dummy = new THREE.CanvasTexture({ width: 1, height: 1 } as HTMLCanvasElement);
+      createdSkyTextures.push(dummy);
+      return dummy;
+    }
+    cv.width = 256;
+    cv.height = 256;
+    const ctx = cv.getContext('2d');
+    if (ctx) {
+      const g = ctx.createRadialGradient(128, 128, 8, 128, 128, 124);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.48, '#fef08a');
+      g.addColorStop(0.76, '#f59e0b');
+      g.addColorStop(0.92, 'rgba(249,115,22,0.45)');
+      g.addColorStop(1, 'rgba(249,115,22,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 256, 256);
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    createdSkyTextures.push(tex);
+    return tex;
+  };
+
+  const buildSunGroup = (pos: THREE.Vector3, radius: number, raySize: number) => {
+    const sg = new THREE.Group();
+    sg.position.copy(pos);
+
+    const raysMat = trackMat(
+      new THREE.SpriteMaterial({
+        map: makeGlowTex('rgba(255,244,180,0.65)', 'rgba(249,115,22,0.34)', true),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        depthTest: false,
+        fog: false,
+      }),
+    );
+    sunRaySprite = new THREE.Sprite(raysMat);
+    sunRaySprite.scale.set(raySize, raySize, 1);
+    sunRaySprite.renderOrder = -3;
+    sg.add(sunRaySprite);
+
+    const coronaMat = trackMat(
+      new THREE.SpriteMaterial({
+        map: makeGlowTex('rgba(255,252,200,0.92)', 'rgba(251,146,60,0.52)'),
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        depthTest: false,
+        fog: false,
+      }),
+    );
+    const corona = new THREE.Sprite(coronaMat);
+    corona.scale.set(radius * 5.2, radius * 5.2, 1);
+    corona.renderOrder = -2;
+    sg.add(corona);
+
+    const coreDisc = new THREE.Sprite(
+      trackMat(
+        new THREE.SpriteMaterial({
+          map: makeSunDiscTex(),
+          transparent: true,
+          depthWrite: false,
+          depthTest: true,
+          fog: false,
+        }),
+      ),
+    );
+    coreDisc.scale.set(radius * 2.55, radius * 2.55, 1);
+    coreDisc.renderOrder = -1;
+    sg.add(coreDisc);
+
+    return sg;
+  };
+
+  // Build Luminous Cratered Moon ("chad") — big hero on night/dusk skies, delicate crescent in daytime!
+  const buildMoonSprite = (pos: THREE.Vector3, size: number, crescent: boolean, haloScale: number) => {
+    const mg = new THREE.Group();
+    mg.position.copy(pos);
+
+    if (!crescent) {
+      const haloMat = trackMat(
+        new THREE.SpriteMaterial({
+          map: makeGlowTex('rgba(224,242,254,0.68)', 'rgba(147,197,253,0.3)'),
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          depthTest: false,
+          fog: false,
+        }),
+      );
+      const halo = new THREE.Sprite(haloMat);
+      halo.scale.set(size * haloScale, size * haloScale, 1);
+      halo.renderOrder = -2;
+      mg.add(halo);
+    }
+
+    const moonMat = trackMat(
+      new THREE.SpriteMaterial({
+        map: makeMoonTex(crescent),
+        transparent: true,
+        opacity: crescent ? 0.88 : 1.0,
+        depthWrite: false,
+        depthTest: true,
+        fog: false,
+      }),
+    );
+    const moonDisc = new THREE.Sprite(moonMat);
+    moonDisc.scale.set(size, size, 1);
+    moonDisc.renderOrder = -1;
+    mg.add(moonDisc);
+    return mg;
+  };
+
   if (skyVariantIndex === 6) {
-    // Giant Ringed Planet hovering in front of the player
+    // Cosmic / Space: Giant Ringed Planet + Luminous Cratered Moon + Twinkling Stars
     planetGroup = new THREE.Group();
-    planetGroup.position.set(-55, 86, -245);
+    planetGroup.position.set(-72, 74, -245);
     const planetMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: accentCol.clone().lerp(new THREE.Color(0x93c5fd), 0.35),
         fog: false,
       }),
     );
-    const planetBody = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(28, 18, 14)), planetMat);
+    const planetBody = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(24, 18, 14)), planetMat);
     planetGroup.add(planetBody);
     const ringMat = trackMat(
       new THREE.MeshBasicMaterial({
@@ -331,84 +616,70 @@ export function buildThemedWorld(
         fog: false,
       }),
     );
-    const ring = new THREE.Mesh(trackGeo(new THREE.RingGeometry(36, 54, 32)), ringMat);
+    const ring = new THREE.Mesh(trackGeo(new THREE.RingGeometry(31, 46, 32)), ringMat);
     ring.rotation.x = Math.PI * 0.42;
     ring.rotation.y = 0.25;
     planetGroup.add(ring);
-    worldGroup.add(planetGroup);
-  } else if (skyVariantIndex === 3) {
-    // Luminous Moon + Shimmering Aurora Curtain
-    const moonMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xfefce8, fog: false }));
-    const moon = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(16, 16, 12)), moonMat);
-    moon.position.set(62, 92, -255);
-    worldGroup.add(moon);
-
-    const auroraMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color(0x2dd4bf).lerp(accentCol, 0.3),
-        transparent: true,
-        opacity: 0.34,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        fog: false,
-      }),
-    );
-    auroraMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(240, 34, 16, 1)), auroraMat);
-    auroraMesh.position.set(0, 74, -220);
-    worldGroup.add(auroraMesh);
-  } else if (skyVariantIndex === 7) {
-    // Twin Dusk Suns
-    const sunA = new THREE.Mesh(
-      trackGeo(new THREE.SphereGeometry(22, 16, 12)),
-      trackMat(new THREE.MeshBasicMaterial({ color: 0xfef08a, fog: false })),
-    );
-    sunA.position.set(-48, 72, -260);
-    worldGroup.add(sunA);
-    const sunB = new THREE.Mesh(
-      trackGeo(new THREE.SphereGeometry(11, 14, 10)),
-      trackMat(new THREE.MeshBasicMaterial({ color: 0xfb923c, fog: false })),
-    );
-    sunB.position.set(-10, 88, -268);
-    worldGroup.add(sunB);
-  } else {
-    // Glowing Warm Horizon Sun Disc
-    const sunMesh = new THREE.Mesh(
-      trackGeo(new THREE.SphereGeometry(18, 16, 12)),
-      trackMat(
+    celestialGroup.add(planetGroup);
+    celestialGroup.add(buildMoonSprite(new THREE.Vector3(68, 86, -240), 34, false, 3.2));
+  } else if (isNightSky) {
+    // Night / Dusk / Cyber / Glacier: Big Luminous Cratered Moon ("chad") + Soft Glow Halo
+    celestialGroup.add(buildMoonSprite(heroPos, 40, false, 3.6));
+    if (skyVariantIndex === 3) {
+      const auroraMat = trackMat(
         new THREE.MeshBasicMaterial({
-          color: new THREE.Color(worldConfig.sunColor).lerp(new THREE.Color(0xfffbeb), 0.55),
+          color: new THREE.Color(0x2dd4bf).lerp(new THREE.Color(worldConfig.accentHex), 0.3),
+          transparent: true,
+          opacity: 0.34,
+          side: THREE.DoubleSide,
+          depthWrite: false,
           fog: false,
         }),
-      ),
+      );
+      auroraMesh = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(240, 34, 16, 1)), auroraMat);
+      auroraMesh.position.set(0, 72, -220);
+      celestialGroup.add(auroraMesh);
+    }
+  } else {
+    // Daytime / Golden Hour / Sunset: Blazing Radiant Sun ("rod") + Rotating Rays + High Pale Crescent Moon ("chad")!
+    celestialGroup.add(buildSunGroup(heroPos, 17, 138));
+    celestialGroup.add(
+      buildMoonSprite(new THREE.Vector3(-heroPos.x * 1.15, heroPos.y * 1.08, -242), 24, true, 2.2),
     );
-    sunMesh.position.set(skyVariantIndex % 2 === 0 ? 58 : -58, 86, -265);
-    worldGroup.add(sunMesh);
+    if (skyVariantIndex === 7) {
+      const warmSunB = new THREE.Mesh(
+        trackGeo(new THREE.SphereGeometry(9, 14, 10)),
+        trackMat(new THREE.MeshBasicMaterial({ color: 0xfb923c, fog: false })),
+      );
+      warmSunB.position.set(heroPos.x - 32, heroPos.y - 12, -258);
+      celestialGroup.add(warmSunB);
+    }
   }
 
-  // Starfield specks for night / aurora / cosmic / lantern worlds
-  if (skyVariantIndex === 3 || skyVariantIndex === 4 || skyVariantIndex === 6) {
-    const starPositions = new Float32Array(90 * 3);
-    for (let si = 0; si < 90; si++) {
+  // Crisp Twinkling Starfield on night / dusk / aurora / cosmic / lantern worlds
+  if (isNightSky || skyVariantIndex === 3 || skyVariantIndex === 4 || skyVariantIndex === 6) {
+    const STAR_COUNT = 220;
+    const starPositions = new Float32Array(STAR_COUNT * 3);
+    for (let si = 0; si < STAR_COUNT; si++) {
       const ang = (si * 2.39996) % (Math.PI * 2);
-      const r = 185 + (si % 5) * 18;
+      const r = 190 + (si % 6) * 20;
       starPositions[si * 3] = Math.cos(ang) * r;
-      starPositions[si * 3 + 1] = 42 + ((si * 17) % 85);
-      starPositions[si * 3 + 2] = -40 + Math.sin(ang) * r;
+      starPositions[si * 3 + 1] = 28 + ((si * 19) % 120);
+      starPositions[si * 3 + 2] = Math.sin(ang) * r;
     }
     const starGeo = trackGeo(new THREE.BufferGeometry());
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-    const starPts = new THREE.Points(
-      starGeo,
-      trackMat(
-        new THREE.PointsMaterial({
-          color: 0xffffff,
-          size: 1.9,
-          sizeAttenuation: true,
-          fog: false,
-        }),
-      ),
+    starFieldMat = trackMat(
+      new THREE.PointsMaterial({
+        color: 0xf8fafc,
+        size: 2.35,
+        sizeAttenuation: true,
+        transparent: true,
+        opacity: 0.9,
+        fog: false,
+      }),
     );
-    cloudsGroup.add(starPts);
+    celestialGroup.add(new THREE.Points(starGeo, starFieldMat));
   }
 
   // Ambient Stylized Clouds (fewer/lighter on starry/lantern skies so hero sky props shine!)
@@ -419,7 +690,7 @@ export function buildThemedWorld(
     const radius = 115 + (c % 3) * 45;
     cloud.position.set(
       40 + Math.cos(angle) * radius,
-      38 + (c % 4) * 11,
+      30 + (c % 4) * 8,
       -95 + Math.sin(angle) * radius,
     );
     const baseScale = (skyVariantIndex === 7 ? 8.0 : 6.0) + (c % 4) * 2.0;
@@ -550,19 +821,52 @@ export function buildThemedWorld(
   const isAdventure = Boolean(track.isSoloParkour);
   const soloWorld = isAdventure ? getSoloChaseWorld(worldConfig.id) : null;
 
-  // Shared Themed PBR Materials (zero texture cloning!)
+  // Shared Themed PBR Materials — tuned per deckPattern for authentic AAA surface sheen & grit!
+  const deckRoughness = isAdventure
+    ? 0.88
+    : worldConfig.deckPattern === 'ice'
+      ? 0.18
+      : worldConfig.deckPattern === 'glass'
+        ? 0.16
+        : worldConfig.deckPattern === 'neon'
+          ? 0.3
+          : worldConfig.deckPattern === 'asphalt'
+            ? 0.82
+            : worldConfig.deckPattern === 'stone' || worldConfig.deckPattern === 'sand'
+              ? 0.88
+              : 0.72;
+  const deckMetalness = isAdventure
+    ? 0.02
+    : worldConfig.deckPattern === 'glass'
+      ? 0.42
+      : worldConfig.deckPattern === 'neon'
+        ? 0.24
+        : worldConfig.deckPattern === 'ice'
+          ? 0.16
+          : 0.05;
+  const deckBumpScale = isAdventure
+    ? 0.12
+    : worldConfig.deckPattern === 'stone'
+      ? 0.16
+      : worldConfig.deckPattern === 'asphalt'
+        ? 0.13
+        : worldConfig.deckPattern === 'wood'
+          ? 0.14
+          : worldConfig.deckPattern === 'glass' || worldConfig.deckPattern === 'ice'
+            ? 0.04
+            : 0.08;
   const deckBaseMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: isAdventure ? 0xd9cfbe : 0xdde3eb,
+      color: isAdventure ? 0xd9cfbe : 0xeef2f7,
       map: textures.rooftopDeck,
       bumpMap: textures.rooftopBump,
-      bumpScale: isAdventure ? 0.11 : 0.08,
-      roughness: isAdventure
-        ? 0.9
-        : worldConfig.deckPattern === 'ice' || worldConfig.deckPattern === 'glass'
-          ? 0.28
-          : 0.76,
-      metalness: isAdventure ? 0.02 : worldConfig.deckPattern === 'glass' ? 0.25 : 0.05,
+      bumpScale: deckBumpScale,
+      roughness: deckRoughness,
+      metalness: deckMetalness,
+      envMapIntensity:
+        worldConfig.deckPattern === 'glass' || worldConfig.deckPattern === 'ice' || worldConfig.deckPattern === 'neon'
+          ? 1.35
+          : 0.85,
     }),
   );
   const groundedWallMat = soloWorld
@@ -3171,13 +3475,19 @@ export function buildThemedWorld(
     sceneryGroup,
     updateVisuals(elapsed, dt, collectedCoins, boxCooldowns, projectiles, slimeTraps, trains, cameraPos) {
       skyDome.position.copy(cameraPos);
+      celestialGroup.position.copy(cameraPos);
       cloudsGroup.rotation.y = elapsed * (skyVariantIndex === 2 ? 0.014 : 0.008);
+      if (sunRaySprite) {
+        sunRaySprite.material.rotation = elapsed * 0.08;
+      }
+      if (starFieldMat) {
+        starFieldMat.opacity = 0.78 + Math.sin(elapsed * 2.1) * 0.18;
+      }
       if (planetGroup) {
-        planetGroup.position.set(cameraPos.x - 55, 86, cameraPos.z - 245);
         planetGroup.rotation.y = elapsed * 0.04;
       }
       if (auroraMesh) {
-        auroraMesh.position.set(cameraPos.x, 74 + Math.sin(elapsed * 0.8) * 3.5, cameraPos.z - 220);
+        auroraMesh.position.y = 72 + Math.sin(elapsed * 0.8) * 3.5;
         (auroraMesh.material as THREE.MeshBasicMaterial).opacity =
           0.26 + Math.sin(elapsed * 1.1) * 0.1;
       }
@@ -3304,6 +3614,7 @@ export function buildThemedWorld(
     dispose() {
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
+      createdSkyTextures.forEach((t) => t.dispose());
     },
   };
 }

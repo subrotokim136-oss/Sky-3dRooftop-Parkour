@@ -293,7 +293,8 @@ export class ParkourGameEngine {
     this.sunLight = new THREE.DirectionalLight(0xfff4d4, 2.05);
     this.sunLight.position.set(28, 48, 24);
     this.sunLight.castShadow = !this.isSoftwareGl;
-    this.sunLight.shadow.mapSize.set(1024, 1024);
+    const shadowSize = this.isSoftwareGl ? 1024 : 2048;
+    this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     this.sunLight.shadow.camera.near = 5;
     this.sunLight.shadow.camera.far = 120;
     const d = 28;
@@ -301,13 +302,13 @@ export class ParkourGameEngine {
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.bias = -0.0004;
     this.sunLight.shadow.normalBias = 0.02;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    const rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.5);
-    rimLight.position.set(-22, 18, -30);
+    const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.72);
+    rimLight.position.set(-22, 22, -32);
     this.scene.add(rimLight);
 
     if (typeof ResizeObserver !== 'undefined') {

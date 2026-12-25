@@ -620,7 +620,7 @@ export function buildWorldTrack(
 
   const isCornerType = (t: SegmentType) => t === 'corner_left' || t === 'corner_right';
 
-  // Segment 0: Clear opening runway (always safe for s < 21m) with stage-specific opening obstacles
+  // Segment 0: Generous opening runway (always safe for s < 28m) with stage-specific spaced obstacles
   {
     const seg0 = segments[0];
     const s0NextCorner = segments.length > 1 && isCornerType(segments[1].type);
@@ -628,24 +628,26 @@ export function buildWorldTrack(
 
     if (isClassicW1S1) {
       obstacles.push(
-        { id: 's0-ac-1', segmentIndex: 0, kind: 'ac_unit', localS: 23, length: 2.2, lanes: [-1], visualStyle: styleProfile.blockerStyle },
-        { id: 's0-ac-2', segmentIndex: 0, kind: 'ac_unit', localS: 31, length: 2.2, lanes: [1], visualStyle: styleProfile.blockerStyle },
-        { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: 39, length: 1.6, lanes: isSoloParkour ? [-1, 0, 1] : [-2, -1, 0, 1, 2], visualStyle: styleProfile.overheadStyle },
-        { id: 's0-ramp-1', segmentIndex: 0, kind: 'ramp', localS: 44.5, length: 5.2, lanes: [-1, 0, 1], boostSpeed: 26.5 },
+        { id: 's0-ac-1', segmentIndex: 0, kind: 'ac_unit', localS: 29, length: 2.2, lanes: [-1], visualStyle: styleProfile.blockerStyle },
+        { id: 's0-ac-2', segmentIndex: 0, kind: 'ac_unit', localS: 39, length: 2.2, lanes: [1], visualStyle: styleProfile.blockerStyle },
+        { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: Math.min(48, s0EndLimit - 1.6), length: 1.6, lanes: isSoloParkour ? [-1, 0, 1] : [-2, -1, 0, 1, 2], visualStyle: styleProfile.overheadStyle },
       );
-      addMysteryRow(0, 16, isSoloParkour ? [-1, 0, 1] : [-2, -1, 0, 1, 2]);
-      addCoinLine(0, 7, 31, 2.75, 0);
-      addCoinLine(0, 36, 42, 2.5, 0, () => 0.5);
-      addCoinLine(0, 44.5, 53.5, 2.6, 0, (t) => 0.9 + Math.sin(t * Math.PI) * 1.1);
+      if (54 + 5.2 <= s0EndLimit) {
+        obstacles.push({ id: 's0-ramp-1', segmentIndex: 0, kind: 'ramp', localS: 54, length: 5.2, lanes: [-1, 0, 1], boostSpeed: 26.5 });
+      }
+      addMysteryRow(0, 18, isSoloParkour ? [-1, 0, 1] : [-2, -1, 0, 1, 2]);
+      addCoinLine(0, 7, 36, 2.9, 0);
+      addCoinLine(0, 44, 51, 2.5, 0, () => 0.5);
       if (seg0.length >= 96) {
+        addCoinLine(0, 54, 63, 2.6, 0, (t) => 0.9 + Math.sin(t * Math.PI) * 1.1);
         obstacles.push(
-          { id: 's0-ac-3', segmentIndex: 0, kind: 'ac_unit', localS: 68, length: 2.2, lanes: [-2, 0], visualStyle: styleProfile.blockerStyle },
-          { id: 's0-gap-1', segmentIndex: 0, kind: 'gap', localS: 80, length: 6.2, lanes: [-2, -1, 0, 1, 2] },
-          { id: 's0-ramp-2', segmentIndex: 0, kind: 'ramp', localS: 96, length: 5.4, lanes: [-1, 1], boostSpeed: 27.5 },
+          { id: 's0-ac-3', segmentIndex: 0, kind: 'ac_unit', localS: 70, length: 2.2, lanes: [-2, 0], visualStyle: styleProfile.blockerStyle },
+          { id: 's0-gap-1', segmentIndex: 0, kind: 'gap', localS: 83, length: 5.6, lanes: [-2, -1, 0, 1, 2] },
+          { id: 's0-ramp-2', segmentIndex: 0, kind: 'ramp', localS: 98, length: 5.4, lanes: [-1, 1], boostSpeed: 27.5 },
         );
-        addMysteryRow(0, 74, [-2, 0, 2]);
-        addCoinLine(0, 78, 88, 2.6, 1, (t) => 0.9 + Math.sin(t * Math.PI) * 1.45);
-        addCoinLine(0, 96, 108, 2.7, -1, (t) => 0.9 + Math.sin(t * Math.PI) * 1.25);
+        addMysteryRow(0, 76, [-2, 0, 2]);
+        addCoinLine(0, 81, 91, 2.6, 1, (t) => 0.9 + Math.sin(t * Math.PI) * 1.45);
+        addCoinLine(0, 98, 110, 2.7, -1, (t) => 0.9 + Math.sin(t * Math.PI) * 1.25);
       }
     } else {
       const openPattern = (safeStage + worldId * 3) % 5;
@@ -653,72 +655,91 @@ export function buildWorldTrack(
       const oStyle = styleProfile.overheadStyle;
       const offsetShift = (safeStage % 3) * 1.2;
 
-      addMysteryRow(0, 16, isSoloParkour ? [-1, 0, 1] : [-2, -1, 0, 1, 2]);
+      addMysteryRow(0, 18, isSoloParkour ? [-1, 0, 1] : [-2, -1, 0, 1, 2]);
 
       if (openPattern === 0) {
-        // Twin-gate squeeze -> overhead slide -> speed ramp (with full 12m+ corner exit clearance)
+        // Generous launch -> twin-gate -> overhead slide -> ramp (only if clear of corner)
         const gate = doubleGatePairs[randInt(doubleGatePairs.length)];
         const safeLane = openLaneFor(gate);
         const lane2 = singleLanes[(safeStage + 1) % 3];
+        const b1S = 28 + offsetShift;
+        const p1S = Math.min(39 + offsetShift, s0EndLimit - 1.6);
         obstacles.push(
-          { id: 's0-blk-1', segmentIndex: 0, kind: 'ac_unit', localS: 22 + offsetShift, length: 2.2, lanes: gate, visualStyle: bStyle },
-          { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: 31 + offsetShift, length: 1.6, lanes: singleLanes, visualStyle: oStyle },
-          { id: 's0-blk-2', segmentIndex: 0, kind: 'ac_unit', localS: 38.5 + offsetShift, length: 2.2, lanes: [lane2], visualStyle: bStyle },
-          { id: 's0-ramp-1', segmentIndex: 0, kind: 'ramp', localS: Math.min(45, s0EndLimit - 5.0), length: 5.0, lanes: [safeLane], boostSpeed: 25.5 },
+          { id: 's0-blk-1', segmentIndex: 0, kind: 'ac_unit', localS: b1S, length: 2.2, lanes: gate, visualStyle: bStyle },
+          { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: p1S, length: 1.6, lanes: singleLanes, visualStyle: oStyle },
         );
-        addCoinLine(0, 8, 27, 2.7, safeLane);
-        addCoinLine(0, 29, 36, 2.5, safeLane, () => 0.5);
-        addCoinLine(0, 45, 53, 2.5, safeLane, (t) => 0.9 + Math.sin(t * Math.PI) * 1.2);
+        const b2S = p1S + 10.5;
+        if (b2S + 2.2 <= s0EndLimit) {
+          obstacles.push({ id: 's0-blk-2', segmentIndex: 0, kind: 'ac_unit', localS: b2S, length: 2.2, lanes: [lane2], visualStyle: bStyle });
+        }
+        const r1S = b2S + 9.0;
+        if (r1S + 5.0 <= s0EndLimit) {
+          obstacles.push({ id: 's0-ramp-1', segmentIndex: 0, kind: 'ramp', localS: r1S, length: 5.0, lanes: [safeLane], boostSpeed: 25.5 });
+          addCoinLine(0, r1S, r1S + 8, 2.5, safeLane, (t) => 0.9 + Math.sin(t * Math.PI) * 1.2);
+        }
+        addCoinLine(0, 8, b1S + 5, 2.8, safeLane);
+        addCoinLine(0, p1S - 2, p1S + 5, 2.5, safeLane, () => 0.5);
       } else if (openPattern === 1) {
-        // Slide-first -> rooftop gap jump -> side blockers
+        // Generous launch -> slide-first -> rooftop gap jump -> side blocker
         const laneA: LaneIndex = nextRand() > 0.5 ? -1 : 1;
-        const gapStart = 33 + offsetShift;
+        const p1S = 28 + offsetShift;
+        const gapStart = Math.min(39 + offsetShift, s0EndLimit - 12.0);
         obstacles.push(
-          { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: 23 + offsetShift, length: 1.6, lanes: singleLanes, visualStyle: oStyle },
+          { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: p1S, length: 1.6, lanes: singleLanes, visualStyle: oStyle },
           { id: 's0-gap-1', segmentIndex: 0, kind: 'gap', localS: gapStart, length: 4.6, lanes: singleLanes },
-          { id: 's0-blk-1', segmentIndex: 0, kind: 'ac_unit', localS: Math.min(seg0.length - 10.5, gapStart + 12.5), length: 2.2, lanes: [laneA], visualStyle: bStyle },
         );
-        addCoinLine(0, 8, 27, 2.6, 0, () => 0.5);
+        const blkS = gapStart + 13.0;
+        if (blkS + 2.2 <= s0EndLimit) {
+          obstacles.push({ id: 's0-blk-1', segmentIndex: 0, kind: 'ac_unit', localS: blkS, length: 2.2, lanes: [laneA], visualStyle: bStyle });
+        }
+        addCoinLine(0, 8, p1S + 4, 2.7, 0, () => 0.5);
         addCoinLine(0, gapStart - 1.5, gapStart + 8.5, 2.5, 0, (t) => 0.9 + Math.sin(t * Math.PI) * 1.4);
         addCoinLine(0, gapStart + 10.5, Math.min(seg0.length - 4, gapStart + 18), 2.6, (laneA * -1) as LaneIndex);
       } else if (openPattern === 2) {
-        // Center blocker -> turbo ramp over wide gap -> overhead slide (9m+ post-gap landing clearance)
+        // Generous launch -> center blocker -> turbo ramp over gap (clean landing before corner)
         const rampLane: LaneIndex = nextRand() > 0.5 ? 1 : -1;
         obstacles.push(
-          { id: 's0-blk-1', segmentIndex: 0, kind: 'ac_unit', localS: 21.5, length: 2.2, lanes: [0], visualStyle: bStyle },
-          { id: 's0-ramp-1', segmentIndex: 0, kind: 'ramp', localS: 28, length: 5.0, lanes: [rampLane, 0], boostSpeed: 26.2 },
-          { id: 's0-gap-1', segmentIndex: 0, kind: 'gap', localS: 35.5, length: 5.2, lanes: singleLanes },
-          { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: Math.min(51, s0EndLimit - 1.6), length: 1.6, lanes: singleLanes, visualStyle: oStyle },
+          { id: 's0-blk-1', segmentIndex: 0, kind: 'ac_unit', localS: 28, length: 2.2, lanes: [0], visualStyle: bStyle },
+          { id: 's0-ramp-1', segmentIndex: 0, kind: 'ramp', localS: 36, length: 5.0, lanes: [rampLane, 0], boostSpeed: 26.2 },
+          { id: 's0-gap-1', segmentIndex: 0, kind: 'gap', localS: 44, length: 5.0, lanes: singleLanes },
         );
-        addCoinLine(0, 8, 25, 2.6, rampLane);
-        addCoinLine(0, 28, 44, 2.6, rampLane, (t) => 0.9 + Math.sin(t * Math.PI) * 1.65);
-        addCoinLine(0, 48, 55, 2.4, 0, () => 0.5);
+        if (56 + 1.6 <= s0EndLimit) {
+          obstacles.push({ id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: Math.min(58, s0EndLimit - 1.6), length: 1.6, lanes: singleLanes, visualStyle: oStyle });
+        }
+        addCoinLine(0, 8, 32, 2.7, rampLane);
+        addCoinLine(0, 36, 52, 2.6, rampLane, (t) => 0.9 + Math.sin(t * Math.PI) * 1.65);
       } else if (openPattern === 3) {
-        // Fast 3-step zigzag slalom -> overhead exit slide
+        // Generous launch -> relaxed 2-3 step zigzag slalom
         const l1: LaneIndex = (safeStage % 2 === 0 ? 1 : -1) as LaneIndex;
         const l2: LaneIndex = (l1 * -1) as LaneIndex;
         obstacles.push(
-          { id: 's0-blk-1', segmentIndex: 0, kind: 'ac_unit', localS: 23, length: 2.2, lanes: [l1], visualStyle: bStyle },
-          { id: 's0-blk-2', segmentIndex: 0, kind: 'ac_unit', localS: 32, length: 2.2, lanes: [0], visualStyle: bStyle },
-          { id: 's0-blk-3', segmentIndex: 0, kind: 'ac_unit', localS: 41, length: 2.2, lanes: [l2], visualStyle: bStyle },
-          { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: Math.min(51, s0EndLimit - 1.6), length: 1.6, lanes: singleLanes, visualStyle: oStyle },
+          { id: 's0-blk-1', segmentIndex: 0, kind: 'ac_unit', localS: 28.5, length: 2.2, lanes: [l1], visualStyle: bStyle },
+          { id: 's0-blk-2', segmentIndex: 0, kind: 'ac_unit', localS: 39.5, length: 2.2, lanes: [0], visualStyle: bStyle },
         );
-        addCoinLine(0, 8, 26, 2.6, l2);
-        addCoinLine(0, 29, 38, 2.6, l1);
-        addCoinLine(0, 47, 55, 2.4, 0, () => 0.5);
+        if (50.5 + 2.2 <= s0EndLimit) {
+          obstacles.push({ id: 's0-blk-3', segmentIndex: 0, kind: 'ac_unit', localS: Math.min(50.5, s0EndLimit - 2.2), length: 2.2, lanes: [l2], visualStyle: bStyle });
+        }
+        if (60 + 1.6 <= s0EndLimit) {
+          obstacles.push({ id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: Math.min(60, s0EndLimit - 1.6), length: 1.6, lanes: singleLanes, visualStyle: oStyle });
+        }
+        addCoinLine(0, 8, 32, 2.7, l2);
+        addCoinLine(0, 35, 45, 2.7, l1);
       } else {
-        // Double overhead slide gauntlet with side blockers between -> speed ramp
+        // Generous launch -> overhead slide -> side blockers -> optional speed ramp
         const sideLane: LaneIndex = randInt(2) === 0 ? -1 : 1;
         obstacles.push(
-          { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: 22, length: 1.6, lanes: singleLanes, visualStyle: oStyle },
-          { id: 's0-blk-1', segmentIndex: 0, kind: 'ac_unit', localS: 30.5, length: 2.2, lanes: [-1, 1], visualStyle: bStyle },
-          { id: 's0-pipe-2', segmentIndex: 0, kind: 'pipe', localS: 38.5, length: 1.6, lanes: singleLanes, visualStyle: oStyle },
-          { id: 's0-ramp-1', segmentIndex: 0, kind: 'ramp', localS: Math.min(45, s0EndLimit - 5.0), length: 5.0, lanes: [sideLane], boostSpeed: 25.8 },
+          { id: 's0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: 28.5, length: 1.6, lanes: singleLanes, visualStyle: oStyle },
+          { id: 's0-blk-1', segmentIndex: 0, kind: 'ac_unit', localS: 39.5, length: 2.2, lanes: [-1, 1], visualStyle: bStyle },
         );
-        addCoinLine(0, 19, 26, 2.5, 0, () => 0.5);
-        addCoinLine(0, 29, 36, 2.5, 0);
-        addCoinLine(0, 36.5, 42, 2.4, 0, () => 0.5);
-        addCoinLine(0, 45, 53, 2.5, sideLane, (t) => 0.9 + Math.sin(t * Math.PI) * 1.15);
+        if (50 + 1.6 <= s0EndLimit) {
+          obstacles.push({ id: 's0-pipe-2', segmentIndex: 0, kind: 'pipe', localS: Math.min(50, s0EndLimit - 1.6), length: 1.6, lanes: singleLanes, visualStyle: oStyle });
+        }
+        if (57 + 5.0 <= s0EndLimit) {
+          obstacles.push({ id: 's0-ramp-1', segmentIndex: 0, kind: 'ramp', localS: 57, length: 5.0, lanes: [sideLane], boostSpeed: 25.8 });
+          addCoinLine(0, 57, 65, 2.5, sideLane, (t) => 0.9 + Math.sin(t * Math.PI) * 1.15);
+        }
+        addCoinLine(0, 24, 33, 2.5, 0, () => 0.5);
+        addCoinLine(0, 36, 45, 2.5, 0);
       }
     }
   }
@@ -1307,19 +1328,19 @@ export function buildWorldTourTrack(
     return (seed - 1) / 2147483646;
   };
 
-  // Segment 0: Wide 5-lane opening straightaway sprint with staggered barriers, ramp & jump gap
+  // Segment 0: Wide 5-lane opening straightaway sprint with generous launch & smooth spacing
   obstacles.push(
-    { id: 'wt-s0-bar-1', segmentIndex: 0, kind: 'ac_unit', localS: 28, length: 2.2, lanes: [-2, 1] },
-    { id: 'wt-s0-bar-2', segmentIndex: 0, kind: 'ac_unit', localS: 42, length: 2.2, lanes: [-1, 2] },
-    { id: 'wt-s0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: 56, length: 1.6, lanes: [-2, -1, 0, 1, 2] },
-    { id: 'wt-s0-ramp-1', segmentIndex: 0, kind: 'ramp', localS: 72, length: 5.4, lanes: [-1, 0, 1], boostSpeed: 27.0 },
-    { id: 'wt-s0-gap-1', segmentIndex: 0, kind: 'gap', localS: 83, length: 6.2, lanes: [-2, -1, 0, 1, 2] },
-    { id: 'wt-s0-bar-3', segmentIndex: 0, kind: 'ac_unit', localS: 102, length: 2.2, lanes: [0] },
+    { id: 'wt-s0-bar-1', segmentIndex: 0, kind: 'ac_unit', localS: 35, length: 2.2, lanes: [-2, 1] },
+    { id: 'wt-s0-bar-2', segmentIndex: 0, kind: 'ac_unit', localS: 50, length: 2.2, lanes: [-1, 2] },
+    { id: 'wt-s0-pipe-1', segmentIndex: 0, kind: 'pipe', localS: 64, length: 1.6, lanes: [-2, -1, 0, 1, 2] },
+    { id: 'wt-s0-ramp-1', segmentIndex: 0, kind: 'ramp', localS: 78, length: 5.4, lanes: [-1, 0, 1], boostSpeed: 27.0 },
+    { id: 'wt-s0-gap-1', segmentIndex: 0, kind: 'gap', localS: 89, length: 5.6, lanes: [-2, -1, 0, 1, 2] },
+    { id: 'wt-s0-bar-3', segmentIndex: 0, kind: 'ac_unit', localS: 108, length: 2.2, lanes: [0] },
   );
-  addMysteryRow(0, 18, [-2, -1, 0, 1, 2]);
-  addCoinLine(0, 8, 36, 3.0, 0);
-  addCoinLine(0, 52, 60, 2.7, 0, () => 0.5);
-  addCoinLine(0, 72, 91, 2.8, 0, (t) => 0.95 + Math.sin(t * Math.PI) * 1.55);
+  addMysteryRow(0, 20, [-2, -1, 0, 1, 2]);
+  addCoinLine(0, 8, 42, 3.0, 0);
+  addCoinLine(0, 60, 68, 2.7, 0, () => 0.5);
+  addCoinLine(0, 78, 97, 2.8, 0, (t) => 0.95 + Math.sin(t * Math.PI) * 1.55);
 
   for (let i = 1; i < segments.length; i++) {
     const seg = segments[i];

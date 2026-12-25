@@ -48,122 +48,394 @@ function finishColorTex(
 }
 
 function createDeckTexture(world: WorldConfig, anisotropy: number): THREE.CanvasTexture {
-  const [canvas, ctx] = makeCanvas(256, 256);
+  const S = 512;
+  const [canvas, ctx] = makeCanvas(S, S);
   ctx.fillStyle = world.deckBase;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, S, S);
 
   if (world.deckPattern === 'chess') {
-    const sq = 32;
+    const sq = S / 8;
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
         ctx.fillStyle = (r + c) % 2 === 0 ? world.deckBase : world.deckSeam;
         ctx.fillRect(c * sq, r * sq, sq, sq);
+        ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ctx.fillRect(c * sq, r * sq, sq, 3);
+        ctx.fillStyle = 'rgba(0,0,0,0.1)';
+        ctx.fillRect(c * sq, r * sq + sq - 3, sq, 3);
       }
     }
   } else if (world.deckPattern === 'rainbow') {
     const colors = ['#f43f5e', '#f97316', '#facc15', '#22c55e', '#38bdf8', '#a855f7'];
-    const bandW = 256 / colors.length;
+    const bandW = S / colors.length;
     colors.forEach((col, i) => {
+      const grad = ctx.createLinearGradient(i * bandW, 0, (i + 1) * bandW, 0);
+      grad.addColorStop(0, col);
+      grad.addColorStop(0.5, col);
+      grad.addColorStop(1, 'rgba(255,255,255,0.18)');
       ctx.fillStyle = col;
-      ctx.fillRect(i * bandW, 0, bandW + 1, 256);
+      ctx.fillRect(i * bandW, 0, bandW + 2, S);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fillRect(i * bandW + 4, 0, 10, S);
     });
-    ctx.fillStyle = 'rgba(255,255,255,0.22)';
-    for (let y = 0; y < 256; y += 64) ctx.fillRect(0, y, 256, 4);
+    for (let y = 0; y < S; y += 64) {
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.fillRect(0, y, S, 4);
+      ctx.fillStyle = 'rgba(15,23,42,0.14)';
+      ctx.fillRect(0, y + 4, S, 2);
+    }
   } else if (world.deckPattern === 'candy') {
     ctx.fillStyle = world.deckSeam;
-    for (let y = -128; y < 384; y += 48) {
+    for (let y = -256; y < S + 256; y += 84) {
       ctx.beginPath();
       ctx.moveTo(0, y);
-      ctx.lineTo(256, y + 64);
-      ctx.lineTo(256, y + 84);
-      ctx.lineTo(0, y + 20);
+      ctx.lineTo(S, y + 128);
+      ctx.lineTo(S, y + 168);
+      ctx.lineTo(0, y + 40);
       ctx.closePath();
       ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(S, y + 128);
+      ctx.lineTo(S, y + 136);
+      ctx.lineTo(0, y + 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = world.deckSeam;
     }
   } else if (world.deckPattern === 'neon' || world.deckPattern === 'pixel') {
-    ctx.strokeStyle = world.deckSeam;
-    ctx.lineWidth = 3;
-    for (let g = 0; g < 256; g += 32) {
+    // Rich dark cyber highway with glowing circuit grid & luminous lane sheen
+    const bgGrad = ctx.createLinearGradient(0, 0, S, 0);
+    bgGrad.addColorStop(0, world.deckSeam);
+    bgGrad.addColorStop(0.5, world.deckBase);
+    bgGrad.addColorStop(1, world.deckSeam);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, S, S);
+
+    ctx.strokeStyle = world.deckLane;
+    ctx.globalAlpha = 0.24;
+    ctx.lineWidth = 2;
+    for (let g = 0; g < S; g += 64) {
       ctx.beginPath();
       ctx.moveTo(0, g);
-      ctx.lineTo(256, g);
+      ctx.lineTo(S, g);
       ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(g, 0);
-      ctx.lineTo(g, 256);
+      ctx.lineTo(g, S);
       ctx.stroke();
+    }
+    ctx.globalAlpha = 0.16;
+    ctx.strokeStyle = world.deckStripe;
+    ctx.lineWidth = 3;
+    for (let g = 32; g < S; g += 128) {
+      ctx.beginPath();
+      ctx.moveTo(0, g);
+      ctx.lineTo(S, g);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // Glossy diagonal tech reflections
+    ctx.fillStyle = 'rgba(255,255,255,0.045)';
+    for (let d = -S; d < S * 2; d += 180) {
+      ctx.beginPath();
+      ctx.moveTo(d, 0);
+      ctx.lineTo(d + 52, 0);
+      ctx.lineTo(d - 78, S);
+      ctx.lineTo(d - 130, S);
+      ctx.closePath();
+      ctx.fill();
     }
   } else if (world.deckPattern === 'lava') {
-    ctx.strokeStyle = world.deckStripe;
-    ctx.lineWidth = 4;
-    for (let y = 24; y < 256; y += 64) {
+    // Dark volcanic basalt slabs with glowing magma fissures
+    ctx.fillStyle = world.deckSeam;
+    ctx.fillRect(0, 0, S, S);
+    for (let i = 0; i < 1400; i++) {
+      const x = (i * 173 + 29) % S;
+      const y = (i * 257 + 13) % S;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,140,40,0.07)' : 'rgba(0,0,0,0.28)';
+      ctx.fillRect(x, y, 4, 4);
+    }
+    for (let row = 0; row < 4; row++) {
+      const y = 52 + row * 124;
+      ctx.strokeStyle = 'rgba(251,146,60,0.35)';
+      ctx.lineWidth = 14;
       ctx.beginPath();
-      ctx.moveTo(16, y);
-      ctx.lineTo(90, y + 14);
-      ctx.lineTo(170, y - 10);
-      ctx.lineTo(240, y + 8);
+      ctx.moveTo(10, y);
+      ctx.lineTo(140, y + 26);
+      ctx.lineTo(290, y - 18);
+      ctx.lineTo(498, y + 14);
+      ctx.stroke();
+      ctx.strokeStyle = world.deckStripe;
+      ctx.lineWidth = 5;
       ctx.stroke();
     }
+  } else if (world.deckPattern === 'asphalt') {
+    // AAA Urban Highway Tarmac — rich charcoal asphalt base, worn tire tracks, fine aggregate grain & tar seams
+    const rawCol = new THREE.Color(world.deckBase);
+    const rawLum = 0.299 * rawCol.r + 0.587 * rawCol.g + 0.114 * rawCol.b;
+    const baseCol = rawCol.multiplyScalar(rawLum > 0.45 ? 0.56 : 0.84);
+    ctx.fillStyle = `#${baseCol.getHexString()}`;
+    ctx.fillRect(0, 0, S, S);
+
+    // Subtle longitudinal asphalt wear bands along each of the 5 lanes
+    const laneSpan = (S - 72) / 5;
+    for (let l = 0; l < 5; l++) {
+      const cx = 36 + laneSpan * (l + 0.5);
+      const trackGrad = ctx.createLinearGradient(cx - 28, 0, cx + 28, 0);
+      trackGrad.addColorStop(0, 'rgba(0,0,0,0)');
+      trackGrad.addColorStop(0.28, 'rgba(255,255,255,0.06)');
+      trackGrad.addColorStop(0.5, 'rgba(0,0,0,0.09)');
+      trackGrad.addColorStop(0.72, 'rgba(255,255,255,0.06)');
+      trackGrad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = trackGrad;
+      ctx.fillRect(cx - 28, 0, 56, S);
+    }
+
+    // Subtle horizontal road expansion tar strips
+    for (let y = 0; y < S; y += 128) {
+      ctx.fillStyle = 'rgba(15,23,42,0.22)';
+      ctx.fillRect(0, y, S, 5);
+      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      ctx.fillRect(0, y + 5, S, 2);
+    }
+
+    // Dense mineral asphalt grit speckles
+    for (let i = 0; i < 3200; i++) {
+      const x = (i * 193 + 17) % S;
+      const y = (i * 311 + 41) % S;
+      const sz = (i % 3) === 0 ? 3 : 2;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.18)';
+      ctx.fillRect(x, y, sz, sz);
+    }
+  } else if (world.deckPattern === 'stone') {
+    // AAA European Cobblestone Avenue (Paris, Rome, Kyoto, Prague, etc.)
+    ctx.fillStyle = world.deckSeam;
+    ctx.fillRect(0, 0, S, S);
+    const rows = 12;
+    const rowH = S / rows;
+    for (let r = 0; r < rows; r++) {
+      const cols = r % 2 === 0 ? 6 : 7;
+      const cellW = S / cols;
+      const offsetX = r % 2 === 0 ? 0 : -cellW * 0.5;
+      for (let c = 0; c <= cols; c++) {
+        const x = offsetX + c * cellW + 3;
+        const y = r * rowH + 3;
+        const hash = (r * 37 + c * 73) % 11;
+        ctx.fillStyle = world.deckBase;
+        ctx.fillRect(x, y, cellW - 6, rowH - 6);
+        // Individual stone warm/cool hue variation
+        ctx.fillStyle =
+          hash < 4
+            ? 'rgba(255,248,235,0.14)'
+            : hash < 8
+              ? 'rgba(30,28,26,0.1)'
+              : 'rgba(148,163,184,0.14)';
+        ctx.fillRect(x, y, cellW - 6, rowH - 6);
+        // Beveled sunlit top edge & bottom mortar shadow
+        ctx.fillStyle = 'rgba(255,255,255,0.2)';
+        ctx.fillRect(x, y, cellW - 6, 3);
+        ctx.fillStyle = 'rgba(15,23,42,0.22)';
+        ctx.fillRect(x, y + rowH - 9, cellW - 6, 3);
+      }
+    }
+  } else if (world.deckPattern === 'sand') {
+    // Sunlit Sandstone Desert Plaza with wind-carved sand ripples
+    ctx.fillStyle = world.deckBase;
+    ctx.fillRect(0, 0, S, S);
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 4; c++) {
+        const x = c * 128 + (r % 2 === 0 ? 0 : 64);
+        const y = r * 64;
+        ctx.strokeStyle = world.deckSeam;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x % S, y, 128, 64);
+        ctx.fillStyle = (r + c) % 2 === 0 ? 'rgba(255,245,214,0.13)' : 'rgba(120,72,20,0.08)';
+        ctx.fillRect((x % S) + 3, y + 3, 122, 58);
+      }
+    }
+    // Wind-blown golden sand ripple waves
+    ctx.strokeStyle = 'rgba(255,251,235,0.28)';
+    ctx.lineWidth = 5;
+    for (let wy = 24; wy < S; wy += 64) {
+      ctx.beginPath();
+      for (let wx = 0; wx <= S; wx += 32) {
+        const yy = wy + Math.sin((wx / S) * Math.PI * 4 + wy) * 8;
+        if (wx === 0) ctx.moveTo(wx, yy);
+        else ctx.lineTo(wx, yy);
+      }
+      ctx.stroke();
+    }
+    for (let i = 0; i < 1600; i++) {
+      const x = (i * 149 + 7) % S;
+      const y = (i * 227 + 19) % S;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,250,220,0.2)' : 'rgba(120,53,15,0.12)';
+      ctx.fillRect(x, y, 2, 2);
+    }
+  } else if (world.deckPattern === 'ice') {
+    // Glossy Glacial Ice Panels with crystalline cracks & frosty highlights
+    const grad = ctx.createLinearGradient(0, 0, S, S);
+    grad.addColorStop(0, '#e0f2fe');
+    grad.addColorStop(0.5, world.deckBase);
+    grad.addColorStop(1, '#bae6fd');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, S, S);
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.lineWidth = 4;
+    for (let g = 0; g < S; g += 128) {
+      ctx.strokeRect(g + 2, 2, 124, 124);
+      ctx.strokeRect(g + 2, 130, 124, 124);
+      ctx.strokeRect(g + 2, 258, 124, 124);
+      ctx.strokeRect(g + 2, 386, 124, 124);
+    }
+    // Crisp crystalline refraction streaks
+    ctx.fillStyle = 'rgba(255,255,255,0.34)';
+    for (let d = -S; d < S * 2; d += 140) {
+      ctx.beginPath();
+      ctx.moveTo(d, 0);
+      ctx.lineTo(d + 28, 0);
+      ctx.lineTo(d - 120, S);
+      ctx.lineTo(d - 148, S);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(14,165,233,0.38)';
+    ctx.lineWidth = 2;
+    for (let f = 0; f < 8; f++) {
+      const fx = (f * 89 + 30) % S;
+      const fy = (f * 137 + 20) % S;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy);
+      ctx.lineTo(fx + 34, fy + 22);
+      ctx.lineTo(fx + 18, fy + 56);
+      ctx.stroke();
+    }
+  } else if (world.deckPattern === 'glass') {
+    // Sleek Sky-Bridge Glass Panels with brushed steel mullions & specular reflections
+    const grad = ctx.createLinearGradient(0, 0, S, 0);
+    grad.addColorStop(0, world.deckSeam);
+    grad.addColorStop(0.5, world.deckBase);
+    grad.addColorStop(1, world.deckSeam);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, S, S);
+    for (let d = -S; d < S * 2; d += 150) {
+      ctx.fillStyle = 'rgba(255,255,255,0.19)';
+      ctx.beginPath();
+      ctx.moveTo(d, 0);
+      ctx.lineTo(d + 44, 0);
+      ctx.lineTo(d - 140, S);
+      ctx.lineTo(d - 184, S);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(226,232,240,0.65)';
+    ctx.lineWidth = 5;
+    for (let g = 0; g < S; g += 128) {
+      ctx.beginPath();
+      ctx.moveTo(0, g);
+      ctx.lineTo(S, g);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(g, 0);
+      ctx.lineTo(g, S);
+      ctx.stroke();
+    }
+  } else if (world.deckPattern === 'wood') {
+    // Weathered Timber Boardwalk Planks with wood grain & iron rivets
+    const plankH = S / 8;
+    for (let row = 0; row < 8; row++) {
+      const y = row * plankH;
+      ctx.fillStyle = world.deckBase;
+      ctx.fillRect(0, y + 3, S, plankH - 6);
+      ctx.fillStyle = row % 2 === 0 ? 'rgba(255,255,255,0.08)' : 'rgba(20,12,6,0.1)';
+      ctx.fillRect(0, y + 3, S, plankH - 6);
+      ctx.fillStyle = 'rgba(30,18,8,0.16)';
+      for (let g = 0; g < 4; g++) {
+        ctx.fillRect(0, y + 10 + g * 12, S, 2);
+      }
+      ctx.fillStyle = world.deckSeam;
+      ctx.fillRect(0, y, S, 4);
+      for (const nx of [44, 168, 344, 468]) {
+        ctx.beginPath();
+        ctx.arc(nx, y + plankH / 2, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   } else {
-    // Crisp architectural concrete rooftop tiles with subtle per-tile tint & beveled seams
+    // Architectural Poured Concrete Rooftop Tiles with beveled expansion seams & fine aggregate
     const tileRows = 4;
     const tileCols = 4;
-    const tileW = 256 / tileCols;
-    const tileH = 256 / tileRows;
+    const tileW = S / tileCols;
+    const tileH = S / tileRows;
     for (let r = 0; r < tileRows; r++) {
       for (let c = 0; c < tileCols; c++) {
         const tx = c * tileW;
         const ty = r * tileH;
         const hash = (r * 17 + c * 31) % 7;
         ctx.fillStyle =
-          hash % 2 === 0 ? 'rgba(255,255,255,0.065)' : 'rgba(15,23,42,0.055)';
-        ctx.fillRect(tx + 2, ty + 2, tileW - 4, tileH - 4);
-        // Subtle sunlit top/left bevel highlight
-        ctx.fillStyle = 'rgba(255,255,255,0.14)';
-        ctx.fillRect(tx + 2, ty + 2, tileW - 4, 2);
-        ctx.fillRect(tx + 2, ty + 2, 2, tileH - 4);
-        // Subtle bottom shadow seam
-        ctx.fillStyle = 'rgba(15,23,42,0.16)';
-        ctx.fillRect(tx + 2, ty + tileH - 4, tileW - 4, 2);
+          hash % 2 === 0 ? 'rgba(255,255,255,0.075)' : 'rgba(15,23,42,0.065)';
+        ctx.fillRect(tx + 4, ty + 4, tileW - 8, tileH - 8);
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        ctx.fillRect(tx + 4, ty + 4, tileW - 8, 4);
+        ctx.fillRect(tx + 4, ty + 4, 4, tileH - 8);
+        ctx.fillStyle = 'rgba(15,23,42,0.18)';
+        ctx.fillRect(tx + 4, ty + tileH - 8, tileW - 8, 4);
       }
     }
     ctx.strokeStyle = world.deckSeam;
-    ctx.lineWidth = 3;
-    for (let g = 0; g < 256; g += 64) {
+    ctx.lineWidth = 5;
+    for (let g = 0; g < S; g += 128) {
       ctx.beginPath();
       ctx.moveTo(0, g);
-      ctx.lineTo(256, g);
+      ctx.lineTo(S, g);
       ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(g, 0);
-      ctx.lineTo(g, 256);
+      ctx.lineTo(g, S);
       ctx.stroke();
     }
-    // Fine mineral concrete aggregate speckle
-    for (let i = 0; i < 480; i++) {
-      const x = (i * 89 + 13) % 256;
-      const y = (i * 151 + 7) % 256;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.14)';
+    for (let i = 0; i < 1400; i++) {
+      const x = (i * 179 + 13) % S;
+      const y = (i * 293 + 7) % S;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.2)' : 'rgba(15,23,42,0.14)';
       ctx.fillRect(x, y, 2, 2);
     }
   }
 
-  // Side safety stripes
+  // Crisp AAA Curb / Alternating Rumble Shoulder Stripes along road edges
   ctx.fillStyle = world.deckStripe;
-  ctx.fillRect(0, 0, 14, 256);
-  ctx.fillRect(242, 0, 14, 256);
+  ctx.fillRect(0, 0, 26, S);
+  ctx.fillRect(S - 26, 0, 26, S);
+  ctx.fillStyle = 'rgba(255,255,255,0.72)';
+  for (let ry = 0; ry < S; ry += 64) {
+    ctx.fillRect(0, ry, 26, 28);
+    ctx.fillRect(S - 26, ry, 26, 28);
+  }
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(14, 0, 4, 256);
-  ctx.fillRect(238, 0, 4, 256);
+  ctx.fillRect(26, 0, 8, S);
+  ctx.fillRect(S - 34, 0, 8, S);
 
-  // Crisp 5-lane dashed dividers (4 evenly spaced dashed lines inside the safety stripes)
+  // Subtle shoulder edge AO vignette for grounded 3D curb depth
+  const leftAO = ctx.createLinearGradient(34, 0, 68, 0);
+  leftAO.addColorStop(0, 'rgba(15,23,42,0.22)');
+  leftAO.addColorStop(1, 'rgba(15,23,42,0)');
+  ctx.fillStyle = leftAO;
+  ctx.fillRect(34, 0, 34, S);
+  const rightAO = ctx.createLinearGradient(S - 34, 0, S - 68, 0);
+  rightAO.addColorStop(0, 'rgba(15,23,42,0.22)');
+  rightAO.addColorStop(1, 'rgba(15,23,42,0)');
+  ctx.fillStyle = rightAO;
+  ctx.fillRect(S - 68, 0, 34, S);
+
+  // Razor-sharp 5-lane highway dashes (4 evenly spaced lines between edge lines)
   ctx.fillStyle = world.deckLane;
-  const innerStart = 18;
-  const innerSpan = 220;
+  const innerStart = 34;
+  const innerSpan = S - 68;
   for (let div = 1; div <= 4; div++) {
     const laneX = Math.round(innerStart + (innerSpan * div) / 5);
-    for (let y = 8; y < 256; y += 48) {
-      ctx.fillRect(laneX - 2, y, 4, 30);
+    for (let y = 16; y < S; y += 96) {
+      ctx.fillRect(laneX - 4, y, 8, 56);
     }
   }
 

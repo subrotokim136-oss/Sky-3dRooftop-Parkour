@@ -2098,6 +2098,45 @@ test('All runners and chasers are 172cm matte-white human-proportioned stickmen 
   dummyTex.dispose();
 });
 
+test('Opening obstacles give generous reaction runway and sky dome uses GLSL atmospheric shader with celestial glow', () => {
+  for (const w of [1, 2, 3, 4, 7]) {
+    const t = buildWorldTrack(w, 2, false);
+    const firstObs = t.obstacles.filter((o) => o.segmentIndex === 0).sort((a, b) => a.localS - b.localS)[0];
+    assert.ok(firstObs && firstObs.localS >= 28, `W${w} opening obstacle should start >= 28m (got ${firstObs?.localS})`);
+  }
+  for (const cityId of [1, 2, 4]) {
+    const wt = buildWorldTourTrack(cityId);
+    const firstObs = wt.obstacles.filter((o) => o.segmentIndex === 0).sort((a, b) => a.localS - b.localS)[0];
+    assert.ok(firstObs && firstObs.localS >= 34, `World Tour city ${cityId} opening obstacle should start >= 34m (got ${firstObs?.localS})`);
+  }
+  const mkDummyTex = () => new THREE.Texture() as unknown as THREE.CanvasTexture;
+  const dummyTextures: ProceduralTextureSet = {
+    rooftopDeck: mkDummyTex(),
+    rooftopBump: mkDummyTex(),
+    woodPlank: mkDummyTex(),
+    hazardPipe: mkDummyTex(),
+    speedRamp: mkDummyTex(),
+    chevronLeft: mkDummyTex(),
+    chevronRight: mkDummyTex(),
+    checkeredBanner: mkDummyTex(),
+    startLineBanner: mkDummyTex(),
+    mysteryCube: mkDummyTex(),
+    contactShadow: mkDummyTex(),
+    sunbeam: mkDummyTex(),
+    acUnitMetal: mkDummyTex(),
+    crateWood: mkDummyTex(),
+    barrierStripe: mkDummyTex(),
+    coinFace: mkDummyTex(),
+    buildingFacades: [mkDummyTex(), mkDummyTex(), mkDummyTex()],
+    dispose() {},
+  };
+  const wt1 = buildWorldTourTrack(1);
+  const w1Built = buildThemedWorld(wt1, dummyTextures, WORLD_TOUR_50[0].worldConfig);
+  assert.ok(w1Built.skyDome.material instanceof THREE.ShaderMaterial, 'skyDome uses GLSL ShaderMaterial');
+  assert.ok((w1Built.skyDome.material as THREE.ShaderMaterial).uniforms.uCelestialDir, 'sky shader drives directional celestial glow');
+  w1Built.dispose();
+});
+
 
 
 
