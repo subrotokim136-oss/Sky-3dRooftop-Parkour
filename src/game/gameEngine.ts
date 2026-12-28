@@ -147,6 +147,12 @@ export class ParkourGameEngine {
   private camYaw = 0;
   private camInitialized = false;
   private currentFov = 62;
+  private povSlideBlend = 0;
+  private camBankRoll = 0;
+  private camLandSpring = 0;
+  private camLandVel = 0;
+  private wasPlayerGrounded = true;
+  private coinViewScale = 1.0;
   private trailTimer = 0;
   private doubleJumpTrailTimer = 0;
   private confettiTimer = 0;
@@ -653,17 +659,18 @@ export class ParkourGameEngine {
   }
 
   private syncPovVisibility(): void {
-    const usePov =
-      this.cameraMode === 'pov' &&
-      this.race?.mode === 'career_100' &&
-      (this.race.phase === 'playing' || this.race.phase === 'paused');
+    const phase = this.race?.phase;
+    const isPovPhase = phase === 'playing' || phase === 'paused';
+    const usePov = this.cameraMode === 'pov' && isPovPhase;
+    const isSliding = (this.race?.player?.slideTimer ?? 0) > 0;
+    const showFullBodyForSlide = isSliding || this.povSlideBlend > 0.18;
 
     const playerRig = this.runnerRigs.get('player');
     if (playerRig) {
-      playerRig.root.visible = !usePov;
+      playerRig.root.visible = !usePov || showFullBodyForSlide;
     }
     if (this.povHandsRig) {
-      this.povHandsRig.root.visible = usePov;
+      this.povHandsRig.root.visible = usePov && !showFullBodyForSlide;
     }
   }
 
@@ -677,11 +684,6 @@ export class ParkourGameEngine {
     this.currentCareerStage = opts?.careerStage ?? 1;
     this.currentChampionshipRound = opts?.championshipRound ?? 1;
     const cityId = opts?.cityId ?? worldId;
-
-    // Reset POV back to 3rd-person if switching out of Solo Parkour Challenge
-    if (mode !== 'career_100' && this.cameraMode === 'pov') {
-      this.cameraMode = 'close';
-    }
 
     let resolvedConfig: WorldConfig;
     let tourTheme: WorldTourVisualTheme | undefined;
@@ -807,9 +809,9 @@ export class ParkourGameEngine {
       championshipRound: this.currentChampionshipRound,
     });
 
-    // Instantiate per-world everyday civilian Chaser, Snatched Item & GoPro POV Hands for Solo Parkour
-    if (mode === 'career_100' && phase !== 'title' && this.race.chase) {
-      const soloWorld = getSoloChaseWorld(worldId);
+    // Instantiate per-world Chaser & Snatched Item for Solo Parkour
+    const soloWorld = mode === 'career_100' ? getSoloChaseWorld(worldId) : undefined;
+    if (mode === 'career_100' && phase !== 'title' && this.race.chase && soloWorld) {
       this.pursuerRig = createPursuerRig(
         this.textures.contactShadow,
         {
@@ -821,16 +823,26 @@ export class ParkourGameEngine {
       );
       this.scene.add(this.pursuerRig.root);
       this.goldenRelic = createGoldenRelicProp(1.06, soloWorld);
-      this.povHandsRig = createPovHandsRig(soloWorld);
-      this.camera.add(this.povHandsRig.root);
       this.syncGoldenRelicMount();
       this.pursuerRig.update(this.race.chase, this.race.phase, 0.016, this.elapsed);
+    }
+
+    // Create First-Person POV Hands Rig for EVERY game mode (matched to player matte-white runner)
+    if (phase !== 'title') {
+      this.povHandsRig = createPovHandsRig(soloWorld, playerSkin.style.topColor);
+      this.camera.add(this.povHandsRig.root);
     }
 
     this.lastRewardCoins = 0;
     this.pendingInput = createEmptyInput();
     this.camYaw = this.race.player.yaw;
     this.camInitialized = false;
+    this.povSlideBlend = 0;
+    this.camBankRoll = 0;
+    this.camLandSpring = 0;
+    this.camLandVel = 0;
+    this.wasPlayerGrounded = true;
+    this.coinViewScale = this.cameraMode === 'pov' ? 0.48 : 1.0;
     this.confettiTimer = 0;
     this.acrobaticFatigue = 0;
     this.breathTimer = 0.25;
@@ -1768,49 +1780,90 @@ export class ParkourGameEngine {
       return;
     }
 
+    const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
     const yawDiff = shortestAngleDiff(this.camYaw, p.yaw);
     if (snap || !this.camInitialized) {
       this.camYaw = p.yaw;
     } else {
-      this.camYaw += yawDiff * (1 - Math.exp(-8.8 * dt));
+      this.camYaw += yawDiff * (1 - Math.exp(-10.5 * safeDt));
     }
+
+    // Smooth damped landing bounce spring for AAA+ parkour impact feel
+    const isGroundedNow = p.grounded && !p.overGap && p.jetpackTimer <= 0;
+    if (!this.wasPlayerGrounded && isGroundedNow && this.race.phase === 'playing') {
+      this.camLandVel = Math.min(2.4, Math.max(0.65, Math.abs(p.vy) * 0.16));
+    }
+    this.wasPlayerGrounded = isGroundedNow;
+    const springOmega = 16;
+    const springZeta = 0.72;
+    const springAccel = -springOmega * springOmega * this.camLandSpring - 2 * springZeta * springOmega * this.camLandVel;
+    this.camLandVel += springAccel * safeDt;
+    this.camLandSpring = Math.max(-0.08, Math.min(0.24, this.camLandSpring + this.camLandVel * safeDt));
 
     const fwd = forwardFromYaw(this.camYaw);
     const rightX = -fwd.z;
     const rightZ = fwd.x;
     const isReelSolo = this.race.mode === 'career_100';
 
-    // Viral GoPro First-Person POV Action Camera for Solo Parkour Challenge!
-    if (isReelSolo && this.cameraMode === 'pov') {
-      const isSliding = p.slideTimer > 0;
-      const eyeHeight = isSliding ? 0.72 : 1.56;
-      const headBob =
-        p.grounded && !isSliding && this.race.phase === 'playing'
-          ? Math.sin(this.elapsed * 16.5) * 0.065
-          : 0;
-      const swayBob =
-        p.grounded && !isSliding && this.race.phase === 'playing'
-          ? Math.cos(this.elapsed * 8.25) * 0.045
-          : 0;
+    // First-Person POV Action Camera in ALL modes — pulls back smoothly to a 3/4 low hero angle when sliding to reveal the FULL character body!
+    const isPovActivePhase =
+      this.race.phase === 'playing' || this.race.phase === 'paused';
+    if (this.cameraMode === 'pov' && isPovActivePhase) {
+      const isSliding = p.slideTimer > 0 && this.race.phase === 'playing';
+      const targetSlideBlend = isSliding ? 1 : 0;
+      if (snap || !this.camInitialized) {
+        this.povSlideBlend = targetSlideBlend;
+      } else {
+        const slideLambda = isSliding ? 14.5 : 8.5;
+        this.povSlideBlend += (targetSlideBlend - this.povSlideBlend) * (1 - Math.exp(-slideLambda * safeDt));
+      }
+      // Smoothstep easing for ultra-fluid cinema transition between 1P eye view & full-body slide angle
+      const t = Math.max(0, Math.min(1, this.povSlideBlend));
+      const slideEase = t * t * (3 - 2 * t);
+      this.syncPovVisibility();
+
+      const runWeight = p.grounded && !isSliding && this.race.phase === 'playing' ? 1 : 0;
+      const strideSpeed = 14.2 + Math.min(6, Math.max(0, (p.speed - 14) * 0.5));
+      const headBob = runWeight * Math.sin(this.elapsed * strideSpeed) * 0.056 * (1 - slideEase);
+      const swayBob = runWeight * Math.cos(this.elapsed * strideSpeed * 0.5) * 0.038 * (1 - slideEase);
+
+      // Anchor A: Eye-level First-Person POV (172cm runner eye height ~1.56m)
+      const fpvPosX = p.worldX + fwd.x * 0.28 + rightX * swayBob;
+      const fpvPosY = p.worldY + 1.56 + headBob - this.camLandSpring * 0.9;
+      const fpvPosZ = p.worldZ + fwd.z * 0.28 + rightZ * swayBob;
+      const pitchDrop = p.vy < -5.5 ? -0.78 : p.vy > 4 ? 0.22 : 0;
+      const fpvLookX = p.worldX + fwd.x * 15.5;
+      const fpvLookY = p.worldY + 1.06 + pitchDrop - this.camLandSpring * 0.55;
+      const fpvLookZ = p.worldZ + fwd.z * 15.5;
+
+      // Anchor B: Low 3/4 Right-Flank Hero Cam revealing the FULL sliding character head-to-boots
+      const slideBack = isPortrait ? 4.35 : 3.55;
+      const slideSide = isPortrait ? 1.25 : 1.55;
+      const slideUp = isPortrait ? 1.48 : 1.24;
+      const slidePosX = p.worldX - fwd.x * slideBack + rightX * slideSide;
+      const slidePosY = Math.max(-0.4, p.worldY) + slideUp;
+      const slidePosZ = p.worldZ - fwd.z * slideBack + rightZ * slideSide;
+      const slideLookX = p.worldX + fwd.x * 0.95;
+      const slideLookY = Math.max(-0.4, p.worldY) + 0.48;
+      const slideLookZ = p.worldZ + fwd.z * 0.95;
 
       _camDesired.set(
-        p.worldX + fwd.x * 0.24 + rightX * swayBob,
-        p.worldY + eyeHeight + headBob,
-        p.worldZ + fwd.z * 0.24 + rightZ * swayBob,
+        fpvPosX + (slidePosX - fpvPosX) * slideEase,
+        fpvPosY + (slidePosY - fpvPosY) * slideEase,
+        fpvPosZ + (slidePosZ - fpvPosZ) * slideEase,
       );
-
-      const pitchDrop = isSliding ? -0.15 : p.vy < -6 ? -0.9 : 0;
       _camLookTarget.set(
-        p.worldX + fwd.x * 14.5,
-        p.worldY + eyeHeight - 0.55 + pitchDrop,
-        p.worldZ + fwd.z * 14.5,
+        fpvLookX + (slideLookX - fpvLookX) * slideEase,
+        fpvLookY + (slideLookY - fpvLookY) * slideEase,
+        fpvLookZ + (slideLookZ - fpvLookZ) * slideEase,
       );
 
-      const povBaseFov = isPortrait ? 86 : 78;
-      const fovBoost = p.boostTimer > 0 || p.jetpackTimer > 0 ? 8.5 : 0;
-      const targetFov = povBaseFov + fovBoost;
-      this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-10 * dt));
-      if (Math.abs(this.camera.fov - this.currentFov) > 0.05) {
+      const povBaseFov = isPortrait ? 85 : 78;
+      const fovBoost = p.nitroTimer > 0 ? 11.5 : p.boostTimer > 0 || p.jetpackTimer > 0 ? 8.5 : 0;
+      const slideFov = -10.5 * slideEase; // Tighter dramatic lens during full-body slide shot
+      const targetFov = povBaseFov + fovBoost + slideFov;
+      this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-10 * safeDt));
+      if (Math.abs(this.camera.fov - this.currentFov) > 0.04) {
         this.camera.fov = this.currentFov;
         this.camera.updateProjectionMatrix();
       }
@@ -1820,24 +1873,28 @@ export class ParkourGameEngine {
         _camLookCurrent.copy(_camLookTarget);
         this.camInitialized = true;
       } else {
-        const posFactor = 1 - Math.exp(-26 * dt);
-        const lookFactor = 1 - Math.exp(-22 * dt);
-        this.camera.position.lerp(_camDesired, posFactor);
-        _camLookCurrent.lerp(_camLookTarget, lookFactor);
+        // High responsiveness in 1P, ultra-silky cinema follow during full-body slide pullback
+        const posLambda = 24 - 8 * slideEase;
+        const lookLambda = 22 - 6 * slideEase;
+        this.camera.position.lerp(_camDesired, 1 - Math.exp(-posLambda * safeDt));
+        _camLookCurrent.lerp(_camLookTarget, 1 - Math.exp(-lookLambda * safeDt));
       }
 
       if (this.race.cameraTrauma > 0.005) {
-        const shake = this.race.cameraTrauma * this.race.cameraTrauma * 0.28;
+        const shake = this.race.cameraTrauma * this.race.cameraTrauma * 0.24;
         this.camera.position.x += (Math.random() - 0.5) * shake;
         this.camera.position.y += (Math.random() - 0.5) * shake;
       }
 
       this.camera.lookAt(_camLookCurrent);
-      // Subtle GoPro bank roll when dodging across lanes
-      const bankRoll = Math.max(-0.14, Math.min(0.14, -p.lateralVelocity * 0.014));
-      this.camera.rotation.z += bankRoll;
+      const targetBank = Math.max(-0.12, Math.min(0.12, -p.lateralVelocity * 0.0115)) * (1 - slideEase * 0.55);
+      this.camBankRoll += (targetBank - this.camBankRoll) * (1 - Math.exp(-12 * safeDt));
+      this.camera.rotation.z += this.camBankRoll;
       return;
     }
+
+    // Smoothly reset slide blend when leaving POV
+    this.povSlideBlend = 0;
 
     const isClose = this.cameraMode === 'close';
     const isMultiRace = this.race.runners.length > 1;
@@ -1873,22 +1930,23 @@ export class ParkourGameEngine {
 
     _camDesired.set(
       p.worldX - fwd.x * distBack + rightX * shoulderOffset,
-      camTrackY + heightUp,
+      camTrackY + heightUp - this.camLandSpring * 0.45,
       p.worldZ - fwd.z * distBack + rightZ * shoulderOffset,
     );
 
     _camLookTarget.set(
       p.worldX + fwd.x * lookAhead + rightX * (shoulderOffset * 0.35),
-      camTrackY + (isReelSolo ? 0.92 : 1.4),
+      camTrackY + (isReelSolo ? 0.92 : 1.4) - this.camLandSpring * 0.25,
       p.worldZ + fwd.z * lookAhead + rightZ * (shoulderOffset * 0.35),
     );
 
     const baseFov = (isClose ? 64 : 69) + (isPortrait ? 9 : 0) + (isReelSolo ? 2 : 0);
     const slowMoFov = isReelSolo ? -(1 - this.reelTimeScale) * 8.5 : 0;
+    const slideFov = p.slideTimer > 0 ? 2.4 : 0;
     const fovBoost = p.nitroTimer > 0 ? 12.0 : p.boostTimer > 0 || p.jetpackTimer > 0 ? 7.5 : 0;
-    const targetFov = baseFov + fovBoost + slowMoFov;
-    this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-8 * dt));
-    if (Math.abs(this.camera.fov - this.currentFov) > 0.05) {
+    const targetFov = baseFov + fovBoost + slowMoFov + slideFov;
+    this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-9 * safeDt));
+    if (Math.abs(this.camera.fov - this.currentFov) > 0.04) {
       this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();
     }
@@ -1898,14 +1956,14 @@ export class ParkourGameEngine {
       _camLookCurrent.copy(_camLookTarget);
       this.camInitialized = true;
     } else {
-      const posFactor = 1 - Math.exp(-(isReelSolo ? 14.5 : 12.5) * dt);
-      const lookFactor = 1 - Math.exp(-(isReelSolo ? 16.5 : 15.0) * dt);
+      const posFactor = 1 - Math.exp(-(isReelSolo ? 16.0 : 14.0) * safeDt);
+      const lookFactor = 1 - Math.exp(-(isReelSolo ? 18.0 : 16.5) * safeDt);
       this.camera.position.lerp(_camDesired, posFactor);
       _camLookCurrent.lerp(_camLookTarget, lookFactor);
     }
 
     if (this.race.cameraTrauma > 0.005) {
-      const shake = this.race.cameraTrauma * this.race.cameraTrauma * 0.38;
+      const shake = this.race.cameraTrauma * this.race.cameraTrauma * 0.36;
       this.camera.position.x += (Math.random() - 0.5) * shake;
       this.camera.position.y += (Math.random() - 0.5) * shake;
     } else if (
@@ -1914,13 +1972,17 @@ export class ParkourGameEngine {
       p.respawnTimer <= 0 &&
       (p.speed >= 19.2 || p.boostTimer > 0 || p.jetpackTimer > 0)
     ) {
-      // Energetic Reels-style micro speed-shake when sprinting at peak momentum
-      const sprintMag = p.jetpackTimer > 0 ? 0.045 : p.boostTimer > 0 ? 0.055 : 0.026;
-      this.camera.position.x += Math.sin(this.elapsed * 34) * sprintMag;
-      this.camera.position.y += Math.cos(this.elapsed * 41) * sprintMag * 0.85;
+      // Energetic micro speed-shake when sprinting at peak momentum
+      const sprintMag = p.jetpackTimer > 0 ? 0.038 : p.boostTimer > 0 ? 0.045 : 0.022;
+      this.camera.position.x += Math.sin(this.elapsed * 32) * sprintMag;
+      this.camera.position.y += Math.cos(this.elapsed * 38) * sprintMag * 0.8;
     }
 
     this.camera.lookAt(_camLookCurrent);
+    // Subtle arcade-parkour bank roll on sharp lane dodges in 3rd-person too
+    const targetBank3P = Math.max(-0.045, Math.min(0.045, -p.lateralVelocity * 0.0042));
+    this.camBankRoll += (targetBank3P - this.camBankRoll) * (1 - Math.exp(-10 * safeDt));
+    this.camera.rotation.z += this.camBankRoll;
   }
 
   private afterDraw(cb: () => void): void {
@@ -2068,20 +2130,22 @@ export class ParkourGameEngine {
         this.runnerRigs.get(r.id)?.update(r, this.race.phase, simDt, this.elapsed);
       }
 
-      // Update Solo Parkour Guard Pursuer, Golden Relic shimmer & GoPro POV Hands
+      // Update Solo Parkour Guard Pursuer & Golden Relic shimmer
       if (this.race.chase) {
         this.syncGoldenRelicMount();
         this.pursuerRig?.update(this.race.chase, this.race.phase, simDt, this.elapsed);
         this.goldenRelic?.update(this.elapsed);
-        if (this.povHandsRig && this.povHandsRig.root.visible) {
-          this.povHandsRig.update(
-            this.race.player,
-            this.race.chase,
-            this.race.phase,
-            simDt,
-            this.elapsed,
-          );
-        }
+      }
+
+      // Update First-Person POV Hands in ALL modes when visible
+      if (this.povHandsRig && this.povHandsRig.root.visible) {
+        this.povHandsRig.update(
+          this.race.player,
+          this.race.chase,
+          this.race.phase,
+          simDt,
+          this.elapsed,
+        );
       }
 
       // Smoothly fade any AI rival directly in front of the player so obstacles, ramps & Mystery Boxes stay clearly visible
@@ -2113,6 +2177,9 @@ export class ParkourGameEngine {
       this.particles.update(simDt);
       this.floatingText?.update(dt);
       this.updateCamera(dt, false);
+      const isPovCoins = this.cameraMode === 'pov' && this.race.phase === 'playing';
+      const targetCoinScale = isPovCoins ? 0.48 : 1.0;
+      this.coinViewScale += (targetCoinScale - this.coinViewScale) * (1 - Math.exp(-12 * dt));
       this.world.updateVisuals(
         this.elapsed,
         dt,
@@ -2122,6 +2189,7 @@ export class ParkourGameEngine {
         this.race.slimeTraps,
         this.race.trains,
         this.camera.position,
+        this.coinViewScale,
       );
 
       const p = this.race.player;

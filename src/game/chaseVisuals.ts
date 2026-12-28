@@ -667,7 +667,8 @@ export function createPursuerRig(
     update(chase: ParkourChaseState, phase: GamePhase, dt: number, elapsed: number) {
       const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
 
-      root.position.set(chase.chaserWorldX, 0, chase.chaserWorldZ);
+      const chaserGroundY = chase.chaserWorldY - chase.chaserY;
+      root.position.set(chase.chaserWorldX, chaserGroundY, chase.chaserWorldZ);
       root.rotation.y = chase.chaserYaw;
 
       const shadowScale = Math.max(0.35, 1.0 - chase.chaserY * 0.18);
@@ -808,10 +809,13 @@ export function createPursuerRig(
 }
 
 /**
- * Optional First-Person POV Hands + World-Themed Snatched Item Rig.
- * Uses casual sky-blue short-sleeve player arms with bare hands holding the world's snatched item.
+ * First-Person POV Hands Rig matched to the 172cm matte-white runner.
+ * Shows sculpted matte-white forearms/hands with athletic wristbands and optional world relic (in Solo Chase only).
  */
-export function createPovHandsRig(worldDef?: SoloChaseWorldDef): PovHandsRigHandle {
+export function createPovHandsRig(
+  worldDef?: SoloChaseWorldDef,
+  accentHex = 0x0d9488,
+): PovHandsRigHandle {
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
 
@@ -825,8 +829,10 @@ export function createPovHandsRig(worldDef?: SoloChaseWorldDef): PovHandsRigHand
     return m;
   };
 
-  const sleeveMat = makeMat({ color: 0x2576d2, roughness: 0.82, metalness: 0.03 });
-  const skinMat = makeMat({ color: 0xdca57c, roughness: 0.54, metalness: 0.02 });
+  // Match the 172cm matte-white porcelain runner (`explorerMesh.ts`)
+  const armWhiteMat = makeMat({ color: 0xf6f8fb, roughness: 0.42, metalness: 0.04 });
+  const jointMat = makeMat({ color: 0xdce3ec, roughness: 0.46, metalness: 0.08 });
+  const bandMat = makeMat({ color: accentHex, roughness: 0.56, metalness: 0.08 });
 
   const root = new THREE.Group();
   root.visible = false;
@@ -834,61 +840,94 @@ export function createPovHandsRig(worldDef?: SoloChaseWorldDef): PovHandsRigHand
   const buildPovArm = (side: -1 | 1) => {
     const armGroup = new THREE.Group();
 
-    const sleeve = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.068, 0.076, 0.22, 10)),
-      sleeveMat,
+    // Continuous matte-white forearm extending cleanly behind camera edge all the way into the wrist joint
+    const upper = new THREE.Mesh(
+      trackGeo(new THREE.CapsuleGeometry(0.042, 0.56, 8, 14)),
+      armWhiteMat,
     );
-    sleeve.rotation.x = Math.PI / 2;
-    sleeve.position.set(0, 0, 0.28);
-    armGroup.add(sleeve);
+    upper.rotation.x = Math.PI / 2;
+    upper.position.set(0, 0, 0.25);
+    armGroup.add(upper);
 
-    const forearm = new THREE.Mesh(
-      trackGeo(new THREE.CapsuleGeometry(0.046, 0.22, 6, 10)),
-      skinMat,
+    // Snug athletic wristband cuff right behind the wrist joint
+    const band = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.047, 0.049, 0.072, 16)),
+      bandMat,
     );
-    forearm.rotation.x = Math.PI / 2;
-    forearm.position.set(0, 0, 0.03);
-    armGroup.add(forearm);
+    band.rotation.x = Math.PI / 2;
+    band.position.set(0, 0, 0.028);
+    armGroup.add(band);
 
-    const palm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.054, 0.1)), skinMat);
-    palm.position.set(0, 0, -0.14);
+    // Thin silver-white trim ring at wrist edge of cuff for crisp AAA+ detail
+    const cuffTrim = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(0.045, 0.006, 8, 16)),
+      jointMat,
+    );
+    cuffTrim.position.set(0, 0, -0.008);
+    armGroup.add(cuffTrim);
+
+    // Articulated silver-white wrist sphere joint overlapping forearm & palm seamlessly
+    const wristJoint = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(0.043, 12, 10)),
+      jointMat,
+    );
+    wristJoint.position.set(0, 0, -0.042);
+    armGroup.add(wristJoint);
+
+    // Sculpted palm anchored directly inside wrist joint
+    const palm = new THREE.Mesh(
+      trackGeo(new THREE.CapsuleGeometry(0.036, 0.056, 8, 12)),
+      armWhiteMat,
+    );
+    palm.rotation.x = Math.PI / 2;
+    palm.scale.set(1.14, 1.0, 0.72);
+    palm.position.set(0, 0, -0.105);
     armGroup.add(palm);
 
-    const fingers = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.07, 0.038, 0.055)),
-      skinMat,
-    );
-    fingers.position.set(0, -0.008, -0.21);
-    fingers.rotation.x = 0.45;
-    armGroup.add(fingers);
+    // Rounded curled finger block (four sculpted finger ridges)
+    for (let i = 0; i < 4; i++) {
+      const fx = (i - 1.5) * 0.019;
+      const finger = new THREE.Mesh(
+        trackGeo(new THREE.CapsuleGeometry(0.01, 0.044, 5, 8)),
+        armWhiteMat,
+      );
+      finger.position.set(fx, -0.012, -0.168 + Math.abs(i - 1.5) * 0.006);
+      finger.rotation.x = 0.92;
+      armGroup.add(finger);
+    }
 
+    // Opposable thumb anchored inside palm
     const thumb = new THREE.Mesh(
-      trackGeo(new THREE.CapsuleGeometry(0.017, 0.045, 4, 8)),
-      skinMat,
+      trackGeo(new THREE.CapsuleGeometry(0.015, 0.046, 6, 8)),
+      armWhiteMat,
     );
-    thumb.position.set(-side * 0.052, 0.012, -0.15);
-    thumb.rotation.set(0.4, 0, side * 0.55);
+    thumb.position.set(-side * 0.044, 0.008, -0.118);
+    thumb.rotation.set(0.42, 0, side * 0.56);
     armGroup.add(thumb);
 
     return armGroup;
   };
 
   const leftArm = buildPovArm(-1);
-  leftArm.position.set(-0.155, -0.31, -0.56);
-  leftArm.rotation.set(0.18, -0.18, 0.12);
+  leftArm.position.set(-0.21, -0.295, -0.52);
+  leftArm.rotation.set(0.18, -0.16, 0.14);
   root.add(leftArm);
 
   const rightArm = buildPovArm(1);
-  rightArm.position.set(0.135, -0.285, -0.56);
-  rightArm.rotation.set(0.24, 0.18, -0.14);
+  rightArm.position.set(0.20, -0.285, -0.52);
+  rightArm.rotation.set(0.22, 0.16, -0.14);
   root.add(rightArm);
 
   const heldRelic = createGoldenRelicProp(0.76, worldDef);
-  heldRelic.group.position.set(-0.015, 0.058, -0.155);
+  heldRelic.group.position.set(-0.018, 0.056, -0.13);
   heldRelic.group.rotation.set(-0.38, -0.22, 0.14);
+  heldRelic.group.visible = false;
   rightArm.add(heldRelic.group);
 
   let stridePhase = 0;
+  let initialized = false;
+  let lx = -0.21, ly = -0.3, lz = -0.54, lrx = 0.18, lry = -0.16, lrz = 0.14;
+  let rx = 0.2, ry = -0.29, rz = -0.54, rrx = 0.22, rry = 0.16, rrz = -0.14;
 
   return {
     root,
@@ -900,61 +939,103 @@ export function createPovHandsRig(worldDef?: SoloChaseWorldDef): PovHandsRigHand
       elapsed: number,
     ) {
       const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
-      heldRelic.update(elapsed);
-      heldRelic.group.visible = !chase || chase.relicHeldBy === 'player';
-
-      if (phase === 'playing') {
-        const speedRatio = Math.max(0.6, runner.speed / 18.5);
-        stridePhase += safeDt * (13.2 + speedRatio * 4.2);
+      const showRelic = Boolean(chase && chase.relicHeldBy === 'player');
+      heldRelic.group.visible = showRelic;
+      if (showRelic) {
+        heldRelic.update(elapsed);
       }
 
+      if (phase === 'playing') {
+        const speedRatio = Math.max(0.65, runner.speed / 18.5);
+        stridePhase += safeDt * (12.8 + speedRatio * 4.4);
+      } else if (phase === 'countdown' || phase === 'intro') {
+        stridePhase += safeDt * 2.1;
+      }
+
+      const isActiveRun = phase === 'playing';
       const s = Math.sin(stridePhase);
       const c = Math.cos(stridePhase);
       const isSliding = runner.slideTimer > 0;
-      const isAirborne = !runner.grounded && runner.jetpackTimer <= 0;
+      const isJetpack = runner.jetpackTimer > 0;
+      const isAirborne = !runner.grounded && !isJetpack;
       const isStumbling = (chase?.stumbleTimer ?? 0) > 0;
-      const bank = Math.max(-0.22, Math.min(0.22, -runner.lateralVelocity * 0.022));
+      const isBoosting = runner.boostTimer > 0 || runner.nitroTimer > 0;
+      const bank = Math.max(-0.24, Math.min(0.24, -runner.lateralVelocity * 0.024));
 
-      const stumbleX = isStumbling ? Math.sin(elapsed * 42) * 0.045 : 0;
-      const stumbleY = isStumbling ? Math.cos(elapsed * 36) * 0.045 : 0;
+      const stumbleX = isStumbling ? Math.sin(elapsed * 42) * 0.042 : 0;
+      const stumbleY = isStumbling ? Math.cos(elapsed * 36) * 0.042 : 0;
+      const boostPump = isBoosting && isActiveRun ? 1.24 : 1.0;
 
-      const leftTargetX = -0.155 + bank * 0.09 + stumbleX;
+      const breathIdle = !isActiveRun ? Math.sin(stridePhase) * 0.012 : 0;
+
+      const leftTargetX = -0.205 + bank * 0.095 + stumbleX;
       const leftTargetY = isSliding
-        ? -0.24
-        : isAirborne
-          ? -0.2
-          : -0.31 + Math.abs(c) * 0.042 + stumbleY;
+        ? -0.23
+        : isJetpack
+          ? -0.17 + Math.sin(elapsed * 10) * 0.02
+          : isAirborne
+            ? -0.19
+            : isActiveRun
+              ? -0.3 + Math.abs(c) * 0.046 * boostPump + stumbleY
+              : -0.32 + breathIdle;
       const leftTargetZ = isSliding
-        ? -0.64
+        ? -0.63
         : isAirborne
-          ? -0.6
-          : -0.54 - s * 0.075;
+          ? -0.61
+          : isActiveRun
+            ? -0.53 - s * 0.092 * boostPump
+            : -0.55;
+      const leftTargetRX = isAirborne ? 0.36 : isSliding ? -0.12 : isActiveRun ? 0.18 + s * 0.28 * boostPump : 0.14;
+      const leftTargetRY = -0.16;
+      const leftTargetRZ = 0.14 + bank * 0.45;
 
-      leftArm.position.set(leftTargetX, leftTargetY, leftTargetZ);
-      leftArm.rotation.set(
-        isAirborne ? 0.34 : isSliding ? -0.1 : 0.18 + s * 0.22,
-        -0.18,
-        0.12 + bank * 0.48,
-      );
-
-      const rightTargetX = 0.135 + bank * 0.09 + stumbleX;
+      const rightTargetX = 0.195 + bank * 0.095 + stumbleX;
       const rightTargetY = isSliding
-        ? -0.32
-        : isAirborne
-          ? -0.21
-          : -0.285 + Math.abs(s) * 0.032 + stumbleY;
+        ? -0.31
+        : isJetpack
+          ? -0.17 + Math.cos(elapsed * 10) * 0.02
+          : isAirborne
+            ? -0.20
+            : isActiveRun
+              ? -0.29 + Math.abs(s) * (showRelic ? 0.032 : 0.046 * boostPump) + stumbleY
+              : -0.315 - breathIdle;
       const rightTargetZ = isSliding
-        ? -0.58
+        ? -0.57
         : isAirborne
-          ? -0.58
-          : -0.56 + s * 0.038;
+          ? -0.59
+          : isActiveRun
+            ? -0.53 + s * (showRelic ? 0.042 : 0.092 * boostPump)
+            : -0.55;
+      const rightTargetRX = isAirborne
+        ? 0.34
+        : isSliding
+          ? 0.05
+          : isActiveRun
+            ? (showRelic ? 0.24 - s * 0.14 : 0.18 - s * 0.28 * boostPump)
+            : 0.18;
+      const rightTargetRY = 0.16;
+      const rightTargetRZ = -0.14 + bank * 0.45;
 
-      rightArm.position.set(rightTargetX, rightTargetY, rightTargetZ);
-      rightArm.rotation.set(
-        isAirborne ? 0.32 : isSliding ? 0.06 : 0.24 - s * 0.12,
-        0.18,
-        -0.14 + bank * 0.48,
-      );
+      const alpha = initialized ? 1 - Math.exp(-18 * safeDt) : 1;
+      initialized = true;
+      lx += (leftTargetX - lx) * alpha;
+      ly += (leftTargetY - ly) * alpha;
+      lz += (leftTargetZ - lz) * alpha;
+      lrx += (leftTargetRX - lrx) * alpha;
+      lry += (leftTargetRY - lry) * alpha;
+      lrz += (leftTargetRZ - lrz) * alpha;
+
+      rx += (rightTargetX - rx) * alpha;
+      ry += (rightTargetY - ry) * alpha;
+      rz += (rightTargetZ - rz) * alpha;
+      rrx += (rightTargetRX - rrx) * alpha;
+      rry += (rightTargetRY - rry) * alpha;
+      rrz += (rightTargetRZ - rrz) * alpha;
+
+      leftArm.position.set(lx, ly, lz);
+      leftArm.rotation.set(lrx, lry, lrz);
+      rightArm.position.set(rx, ry, rz);
+      rightArm.rotation.set(rrx, rry, rrz);
     },
     dispose() {
       heldRelic.dispose();

@@ -2181,6 +2181,85 @@ test('Solo Parkour worlds use 8 distinct CorridorStyle environments instead of o
   }
 });
 
+test('First-Person POV hands rig runs smoothly in all modes without showing a phantom relic outside Solo Chase', () => {
+  const track = buildWorldTourTrack(1);
+  const sim = createInitialRaceState(track, 'playing', 4, { mode: 'world_tour', cityId: 1 });
+  assert.equal(sim.chase, undefined, 'World Tour has no solo chase state');
+
+  const povHands = createPovHandsRig(undefined, 0x0d9488);
+  povHands.root.visible = true;
+
+  // Step through running, lane bank, jump, and slide transitions without throwing
+  sim.player.speed = 21;
+  sim.player.lateralVelocity = 8.5;
+  povHands.update(sim.player, undefined, 'playing', 0.016, 0.1);
+  sim.player.grounded = false;
+  sim.player.vy = 7;
+  povHands.update(sim.player, undefined, 'playing', 0.016, 0.25);
+  sim.player.grounded = true;
+  sim.player.slideTimer = 0.65;
+  povHands.update(sim.player, undefined, 'playing', 0.016, 0.4);
+
+  // Confirm no child mesh labeled/behaving as visible relic when chase is undefined
+  const rightArm = povHands.root.children[1];
+  const relicGroup = rightArm.children[rightArm.children.length - 1];
+  assert.equal(relicGroup.visible, false, 'Snatched relic must stay hidden outside Solo Chase');
+
+  // Confirm relic IS shown when player holds it during an active Solo Chase
+  const soloTrack = buildWorldTrack(1, 1, true);
+  const soloSim = createInitialRaceState(soloTrack, 'playing', 1, { mode: 'career_100', careerStage: 1 });
+  assert.ok(soloSim.chase);
+  soloSim.chase.relicHeldBy = 'player';
+  povHands.update(soloSim.player, soloSim.chase, 'playing', 0.016, 0.55);
+  assert.equal(relicGroup.visible, true, 'Snatched relic appears in POV hand when player holds it in Solo Chase');
+
+  povHands.dispose();
+});
+
+test('Parkour Challenge chaser stays strictly behind the player across early corner turns, normal runs, and stumbles', () => {
+  const track = buildWorldTrack(1, 2, true);
+  const sim = createInitialRaceState(track, 'playing', 1, { mode: 'career_100', careerStage: 2 });
+  const cornerIdx = track.segments.findIndex((s) => s.type === 'corner_left' || s.type === 'corner_right');
+  assert.ok(cornerIdx > 0, 'Solo stage contains a corner segment');
+  const cornerSeg = track.segments[cornerIdx];
+
+  // Enter corner early and turn immediately so executeCornerTurn sets negative localS on nextSeg
+  sim.player.segmentIndex = cornerIdx;
+  sim.player.localS = 1.5;
+  sim.player.globalS = cornerSeg.sStart + 1.5;
+  sim.player.jetpackTimer = 6.0;
+  sim.chase!.gapMeters = 4.5;
+
+  for (let i = 0; i < 160; i++) {
+    const turnInput =
+      sim.player.segmentIndex === cornerIdx
+        ? {
+            ...createEmptyInput(),
+            [cornerSeg.type === 'corner_left' ? 'leftJustPressed' : 'rightJustPressed']: true,
+          }
+        : createEmptyInput();
+    if (i === 40) sim.chase!.stumbleTimer = 0.85;
+    stepRaceSimulation(sim, track, turnInput, 0.02);
+
+    const pSeg = track.segments[sim.player.segmentIndex];
+    const truePlayerS = pSeg.sStart + sim.player.localS;
+    assert.ok(
+      sim.chase!.chaserGlobalS < truePlayerS,
+      `Frame ${i}: chaserGlobalS (${sim.chase!.chaserGlobalS.toFixed(2)}) must stay strictly behind truePlayerS (${truePlayerS.toFixed(2)})`,
+    );
+
+    const fwdX = -Math.sin(sim.player.yaw);
+    const fwdZ = -Math.cos(sim.player.yaw);
+    const proj =
+      (sim.chase!.chaserWorldX - sim.player.worldX) * fwdX +
+      (sim.chase!.chaserWorldZ - sim.player.worldZ) * fwdZ;
+    assert.ok(
+      proj <= -1.85,
+      `Frame ${i}: chaser forward projection (${proj.toFixed(2)}m) must stay strictly behind player`,
+    );
+  }
+});
+
 
 
 

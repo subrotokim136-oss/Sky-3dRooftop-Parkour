@@ -1434,8 +1434,7 @@ function stepSingleRunner(
   runner.worldZ = pose.z;
   runner.yaw = pose.yaw;
 
-  const clampedLocal = Math.max(0, runner.localS);
-  runner.globalS = seg.sStart + clampedLocal;
+  runner.globalS = Math.max(0, seg.sStart + runner.localS);
   runner.progress =
     race.mode === 'endless'
       ? (race.elapsedTime % ENDLESS_LOCATION_INTERVAL_SEC) / ENDLESS_LOCATION_INTERVAL_SEC
@@ -2020,38 +2019,41 @@ function stepParkourChaser(
     chase.chaserSlideTimer = Math.max(0, chase.chaserSlideTimer - dt);
   }
 
-  // Dynamic gap distance keeping BOTH full-body Chaser and Player cleanly framed:
-  // - Stumble pulls civilian Chaser right onto player's heels (1.65m - 2.35m danger zone!)
-  // - Clean running keeps Chaser 4.35m behind so both runners are 100% visible head-to-toe
-  let targetGap = 4.35;
-  let gapLerpRate = 0.72;
+  // Dynamic gap distance keeping Chaser cleanly behind the player at all times:
+  // - Stumble pulls civilian Chaser close behind heels (2.35m) — never ahead!
+  // - Clean running keeps Chaser 4.5m behind so both runners are clearly visible
+  let targetGap = 4.5;
+  let gapLerpRate = 0.82;
   if (chase.stumbleTimer > 0) {
-    targetGap = 1.65;
+    targetGap = 2.35;
     gapLerpRate = 4.6;
   } else if (p.boostTimer > 0 || p.jetpackTimer > 0) {
-    targetGap = 5.4;
+    targetGap = 5.6;
     gapLerpRate = 1.1;
   } else if (!p.grounded && p.y > 0.7) {
-    targetGap = 4.85;
+    targetGap = 5.0;
     gapLerpRate = 0.85;
   }
 
   chase.gapMeters += (targetGap - chase.gapMeters) * (1 - Math.exp(-gapLerpRate * dt));
-  chase.gapMeters = Math.max(1.35, Math.min(7.5, chase.gapMeters));
+  chase.gapMeters = Math.max(2.15, Math.min(7.5, chase.gapMeters));
 
   chase.dangerLevel =
     chase.gapMeters <= CHASER_DANGER_DIST
       ? Math.max(0, Math.min(1, (CHASER_DANGER_DIST - chase.gapMeters) / 1.75))
       : 0;
 
-  const chaserGlobalS = Math.max(0, p.globalS - chase.gapMeters);
+  // Use true continuous player track position (handles negative localS right after turning a corner)
+  const pSeg = track.segments[p.segmentIndex];
+  const truePlayerGlobalS = Math.max(0, pSeg ? pSeg.sStart + p.localS : p.globalS);
+  const chaserGlobalS = Math.max(0, truePlayerGlobalS - chase.gapMeters);
   const resolved = resolveTrackPositionAtGlobalS(track, chaserGlobalS);
   const seg = track.segments[resolved.segmentIndex];
 
   chase.chaserSegmentIndex = resolved.segmentIndex;
   chase.chaserLocalS = resolved.localS;
   chase.chaserGlobalS = chaserGlobalS;
-  chase.chaserSpeed = Math.max(14.0, p.speed * (chase.stumbleTimer > 0 ? 1.24 : 1.0));
+  chase.chaserSpeed = Math.max(14.0, p.speed * (chase.stumbleTimer > 0 ? 1.18 : 1.0));
 
   // Subtle lateral stagger behind the player so Chaser runs slightly left-behind (both silhouettes stay unobstructed)
   const effectiveDeckW = track.isSoloParkour ? 9.0 : seg.width;
@@ -2061,7 +2063,7 @@ function stepParkourChaser(
   chase.chaserLateralOffset +=
     (targetLat - chase.chaserLateralOffset) * (1 - Math.exp(-7.5 * dt));
 
-  // Guard acrobatically vaults gaps & barriers and slides under pipes along his segment!
+  // Chaser acrobatically vaults gaps & barriers and slides under pipes along his segment
   let targetY = 0;
   let slidingNow = false;
   for (let i = 0; i < track.obstacles.length; i++) {
@@ -2121,6 +2123,19 @@ function stepParkourChaser(
     chase.chaserWorldY = gPose.y + chase.chaserY;
     chase.chaserWorldZ = gPose.z;
     chase.chaserYaw = gPose.yaw;
+  }
+
+  // Hard world-space safety invariant: on tight corner arcs or sudden transitions,
+  // never allow the chaser to project beside or ahead of the player's forward vector!
+  const pFwd = forwardFromYaw(p.yaw);
+  const relX = chase.chaserWorldX - p.worldX;
+  const relZ = chase.chaserWorldZ - p.worldZ;
+  const forwardProj = relX * pFwd.x + relZ * pFwd.z;
+  const minBehindDist = 1.9;
+  if (forwardProj > -minBehindDist) {
+    const pushBack = forwardProj + minBehindDist;
+    chase.chaserWorldX -= pFwd.x * pushBack;
+    chase.chaserWorldZ -= pFwd.z * pushBack;
   }
 }
 

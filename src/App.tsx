@@ -579,16 +579,11 @@ export default function App() {
 
   const handleToggleCamera = useCallback(() => {
     setCameraMode((prev) => {
-      let next: CameraMode;
-      if (hud.mode === 'career_100') {
-        next = prev === 'close' ? 'pov' : prev === 'pov' ? 'far' : 'close';
-      } else {
-        next = prev === 'close' ? 'far' : 'close';
-      }
+      const next: CameraMode = prev === 'close' ? 'pov' : prev === 'pov' ? 'far' : 'close';
       engineRef.current?.setCameraMode(next);
       return next;
     });
-  }, [hud.mode]);
+  }, []);
 
   const handleChangeAudio = useCallback((next: AudioSettings) => {
     setAudioSettings(next);

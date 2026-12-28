@@ -342,7 +342,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   : 'text-[9px] sm:text-[10px] font-extrabold leading-none mt-0.5 whitespace-nowrap'
               }
             >
-              {cameraMode === 'pov' ? 'POV' : cameraMode === 'close' ? 'Cam 1' : 'Cam 2'}
+              {cameraMode === 'pov' ? '1P FPV' : cameraMode === 'close' ? 'Cam 1' : 'Cam 2'}
             </span>
           </button>
 

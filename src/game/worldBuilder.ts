@@ -43,6 +43,7 @@ export interface WorldVisualHandles {
     slimeTraps: ActiveSlimeTrap[],
     trains: ActiveTrain[],
     cameraPos: THREE.Vector3,
+    coinScale?: number,
   ) => void;
   dispose: () => void;
 }
@@ -4107,7 +4108,7 @@ export function buildThemedWorld(
     speedRampMaterial,
     buntingFlags,
     sceneryGroup,
-    updateVisuals(elapsed, dt, collectedCoins, boxCooldowns, projectiles, slimeTraps, trains, cameraPos) {
+    updateVisuals(elapsed, dt, collectedCoins, boxCooldowns, projectiles, slimeTraps, trains, cameraPos, coinScale = 1) {
       skyDome.position.copy(cameraPos);
       celestialGroup.position.copy(cameraPos);
       cloudsGroup.rotation.y = elapsed * (skyVariantIndex === 2 ? 0.014 : 0.008);
@@ -4153,7 +4154,9 @@ export function buildThemedWorld(
         buntingFlags[i].rotation.z = Math.sin(elapsed * 5.2 + i * 0.7) * 0.16;
       }
 
-      // Update coins (glossy spin + subtle bob + shimmer pulse)
+      // Update coins (glossy spin + subtle bob + shimmer pulse; smaller & lower in 1P FPV for clear road sightlines)
+      const clampedCoinScale = Math.max(0.25, Math.min(1.2, coinScale));
+      const coinViewDropY = (1 - clampedCoinScale) * 0.44;
       coinMat.emissiveIntensity = 0.34 + Math.sin(elapsed * 5.2) * 0.14;
       for (let i = 0; i < track.coins.length; i++) {
         const c = track.coins[i];
@@ -4161,10 +4164,10 @@ export function buildThemedWorld(
           _dummy.position.set(c.worldPos.x, -500, c.worldPos.z);
           _dummy.scale.setScalar(0.0001);
         } else {
-          const bob = Math.sin(elapsed * 4.4 + i * 0.45) * 0.16;
-          _dummy.position.set(c.worldPos.x, c.worldPos.y + bob, c.worldPos.z);
+          const bob = Math.sin(elapsed * 4.4 + i * 0.45) * 0.16 * clampedCoinScale;
+          _dummy.position.set(c.worldPos.x, c.worldPos.y - coinViewDropY + bob, c.worldPos.z);
           _dummy.rotation.set(0, elapsed * 3.4 + i * 0.35, 0);
-          _dummy.scale.setScalar(1);
+          _dummy.scale.setScalar(clampedCoinScale);
         }
         _dummy.updateMatrix();
         coinInstancedMesh.setMatrixAt(i, _dummy.matrix);
