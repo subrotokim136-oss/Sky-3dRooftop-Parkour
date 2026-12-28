@@ -256,7 +256,7 @@ test('Falling into rooftop gap respawns safely before gap with 1.5s invincibilit
   assert.ok(race.player.localS < gap.localS);
 });
 
-test('All 7 Beach Buggy power-ups execute correctly for player and rivals', () => {
+test('All 7 arcade power-ups execute correctly for player and rivals', () => {
   const track = buildWorld1Track();
 
   // 1. Nitro Boost (2x speed for 3s)
@@ -1118,7 +1118,7 @@ test('All 50 Grounded Outdoor Solo Chase Worlds have unique civilian chasers (ze
   dummyTex.dispose();
 });
 
-test('Race Mode FIFA-style overhead red arrow ("YOU" + ▼) and glowing red ground selection ring mount strictly on Player with depthTest:false', () => {
+test('Race Mode broadcast-style overhead red arrow ("YOU" + ▼) and glowing red ground selection ring mount strictly on Player with depthTest:false', () => {
   const dummyTex = new THREE.Texture();
   const track = buildWorldTourTrack(1);
   const sim = createInitialRaceState(track, 'playing', 4, { mode: 'world_tour', cityId: 1 });

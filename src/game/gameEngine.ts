@@ -251,7 +251,7 @@ export class ParkourGameEngine {
     }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.12;
+    this.renderer.toneMappingExposure = 0.99;
     this.renderer.setPixelRatio(
       this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2),
     );
@@ -267,6 +267,7 @@ export class ParkourGameEngine {
     try {
       const pmrem = new THREE.PMREMGenerator(this.renderer);
       this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      this.scene.environmentIntensity = 0.68;
       pmrem.dispose();
     } catch {
       // Fall back gracefully to HemisphereLight + DirectionalLight when PMREM targets are unsupported
@@ -425,12 +426,12 @@ export class ParkourGameEngine {
         run: () => {
           this.worldConfig = resolvedConfig;
           this.scene.background = new THREE.Color(this.worldConfig.fogColor);
-          this.scene.fog = new THREE.Fog(this.worldConfig.fogColor, 105, 315);
+          this.scene.fog = new THREE.Fog(this.worldConfig.fogColor, 138, 390);
           this.hemiLight.color.setHex(this.worldConfig.hemiSky);
           this.hemiLight.groundColor.setHex(this.worldConfig.hemiGround);
-          this.hemiLight.intensity = this.worldConfig.hemiIntensity;
+          this.hemiLight.intensity = this.worldConfig.hemiIntensity * 0.88;
           this.sunLight.color.setHex(this.worldConfig.sunColor);
-          this.sunLight.intensity = this.worldConfig.sunIntensity;
+          this.sunLight.intensity = this.worldConfig.sunIntensity * 1.06;
 
           if (this.textures) this.textures.dispose();
           this.textures = createProceduralTextures(
@@ -516,12 +517,12 @@ export class ParkourGameEngine {
 
     this.worldConfig = config;
     this.scene.background = new THREE.Color(this.worldConfig.fogColor);
-    this.scene.fog = new THREE.Fog(this.worldConfig.fogColor, 115, 340);
+    this.scene.fog = new THREE.Fog(this.worldConfig.fogColor, 138, 390);
     this.hemiLight.color.setHex(this.worldConfig.hemiSky);
     this.hemiLight.groundColor.setHex(this.worldConfig.hemiGround);
-    this.hemiLight.intensity = this.worldConfig.hemiIntensity;
+    this.hemiLight.intensity = this.worldConfig.hemiIntensity * 0.88;
     this.sunLight.color.setHex(this.worldConfig.sunColor);
-    this.sunLight.intensity = this.worldConfig.sunIntensity;
+    this.sunLight.intensity = this.worldConfig.sunIntensity * 1.06;
 
     this.textures = createProceduralTextures(
       this.renderer.capabilities.getMaxAnisotropy(),

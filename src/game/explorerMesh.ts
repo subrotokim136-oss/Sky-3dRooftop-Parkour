@@ -16,7 +16,7 @@ export interface ExplorerCharacterOptions {
   useDefaultExplorerPalette?: boolean;
   /** When true (Solo Parkour Challenge), uses casual outdoor runner look: blue t-shirt, dark navy shorts, compact charcoal backpack, sneakers, no scarf. */
   casualOutdoorSolo?: boolean;
-  /** When true (multi-racer Race Mode, Player only), renders a FIFA/eFootball-style floating red downward triangle ("YOU" + ▼) with depthTest:false and a glowing red ground selection ring. */
+  /** When true (multi-racer Race Mode, Player only), renders a broadcast-style floating red downward triangle ("YOU" + ▼) with depthTest:false and a glowing red ground selection ring. */
   showPlayerIndicator?: boolean;
 }
 
@@ -246,7 +246,7 @@ function createWovenFabricTexture(baseHex: string, weaveHex: string): THREE.Canv
 }
 
 /**
- * Generates a crisp high-contrast FIFA / eFootball-style overhead player marker texture:
+ * Generates a crisp high-contrast broadcast-style overhead player marker texture:
  * bold white "YOU" label with dark drop shadow above a glowing red downward triangle arrow (▼)
  * with white inner rim and dark outer outline for instant readability over bright skies & buildings.
  */
@@ -506,7 +506,7 @@ export function createExplorerCharacter(
   const bodyPivot = new THREE.Group();
   root.add(bodyPivot);
 
-  // ── FIFA / eFootball-Style Player Overhead Red Arrow ("YOU" + ▼) & Ground Selection Ring (Player in Race Mode ONLY) ──
+  // ── Broadcast-Style Player Overhead Red Arrow ("YOU" + ▼) & Ground Selection Ring (Player in Race Mode ONLY) ──
   const hasPlayerIndicator = Boolean(options?.showPlayerIndicator) && runnerId === 'player';
   let playerArrowSprite: THREE.Sprite | null = null;
   let playerGroundRingGroup: THREE.Group | null = null;
@@ -1220,7 +1220,7 @@ export function createExplorerCharacter(
           : Math.max(0.14, 0.62 - state.y * 0.14);
       shadowDisc.position.y = onPodium ? state.y + 0.025 : 0.04;
 
-      // FIFA / eFootball-style Player Overhead Red Arrow ("YOU" + ▼) & Ground Selection Ring
+      // Broadcast-style Player Overhead Red Arrow ("YOU" + ▼) & Ground Selection Ring
       if (playerArrowSprite && playerGroundRingGroup && playerRingOuterMat && playerRingInnerMat) {
         const showInPhase = phase !== 'title';
         playerArrowSprite.visible = showInPhase;

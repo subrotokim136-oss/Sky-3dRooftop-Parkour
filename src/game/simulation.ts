@@ -398,7 +398,7 @@ function pickRandomPowerUp(state: RaceSimState, runner: RunnerState): PowerUpKin
   if (state.mode === 'career_100') {
     return PARKOUR_SOLO_POWERUPS[Math.floor(r * PARKOUR_SOLO_POWERUPS.length) % PARKOUR_SOLO_POWERUPS.length];
   }
-  // Slight Mario Kart / Beach Buggy rubber-band weighting by rank
+  // Slight rubber-band weighting by rank
   if (runner.rank === 1) {
     const firstPool: PowerUpKind[] = ['shield', 'slime', 'magnet', 'nitro', 'jetpack', 'freeze', 'rocket'];
     return firstPool[Math.floor(r * firstPool.length) % firstPool.length];
@@ -1302,7 +1302,7 @@ function stepSingleRunner(
       }
     }
 
-    // Allow runners to land and run smoothly on top of moving city trains (Subway Surfers roof running!)
+    // Allow runners to land and run smoothly on top of moving city trains.
     for (let i = 0; i < race.trains.length; i++) {
       const tr = race.trains[i];
       if (tr.segmentIndex !== runner.segmentIndex) continue;

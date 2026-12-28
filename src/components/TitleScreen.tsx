@@ -483,11 +483,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
                   {/* Top & Bottom Measured Contrast Scrims */}
                   <div
-                    className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-black/70 via-black/30 to-transparent pointer-events-none"
+                    className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[#050a18]/85 via-[#050a18]/40 to-transparent pointer-events-none"
                     aria-hidden="true"
                   />
                   <div
-                    className="absolute inset-x-0 bottom-0 h-[56%] bg-gradient-to-t from-[#070d1c] via-[rgba(7,13,28,0.82)] to-transparent pointer-events-none"
+                    className="absolute inset-x-0 bottom-0 h-[60%] bg-gradient-to-t from-[#050a18] via-[rgba(5,10,24,0.88)] to-transparent pointer-events-none"
                     aria-hidden="true"
                   />
 
@@ -496,14 +496,14 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                     {/* Top Mode Badge */}
                     <div className="flex items-center justify-between gap-2">
                       <span
-                        className={`inline-block px-2.5 py-1 rounded-full font-display text-[10px] sm:text-[11px] font-bold tracking-wider border border-black/35 shadow-sm whitespace-nowrap ${card.badgeBg}`}
+                        className={`inline-block px-2.5 py-1 rounded-full font-display text-[10px] sm:text-[11px] font-bold tracking-wider border border-black/40 shadow-[0_2px_6px_rgba(0,0,0,0.45)] whitespace-nowrap ${card.badgeBg}`}
                       >
                         {card.badge}
                       </span>
                       {card.locked && (
                         <span
                           aria-label="Locked mode"
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[rgba(15,23,42,0.88)] border border-[#facc15] text-[#fde047] text-[10px] font-extrabold font-num"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[rgba(5,10,24,0.92)] border border-[#facc15] text-[#fde047] text-[10px] font-extrabold font-num shadow-sm"
                         >
                           <LockIcon className="w-3 h-3" />
                           {(card.unlockCost ?? 0).toLocaleString()}
@@ -516,17 +516,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                       <div>
                         <div className="flex items-center gap-2">
                           {card.icon}
-                          <h2 className="font-display text-[20px] sm:text-[23px] font-bold text-white leading-tight tracking-wide drop-shadow-[0_2px_0_rgba(0,0,0,0.75)]">
+                          <h2 className="font-display text-[20px] sm:text-[23px] font-bold text-white leading-tight tracking-wide drop-shadow-[0_2px_4px_rgba(0,0,0,0.92)]">
                             {card.title}
                           </h2>
                         </div>
-                        <p className="text-[11px] sm:text-xs font-semibold text-[#e2e8f0] leading-snug mt-0.5 line-clamp-2">
+                        <p className="text-[12px] sm:text-[13px] font-bold text-[#f8fafc] leading-snug tracking-[0.015em] mt-1 line-clamp-2 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]">
                           {card.subtitle}
                         </p>
                       </div>
 
                       {/* Progress Pill */}
-                      <div className="inline-flex items-center self-start bg-[rgba(15,23,42,0.84)] border border-white/25 rounded-full px-2.5 py-1 text-[11px] font-extrabold text-[#fef08a] font-num tabular-nums">
+                      <div className="inline-flex items-center self-start bg-[rgba(5,10,24,0.9)] border border-white/30 rounded-full px-2.5 py-1 text-[11px] font-extrabold text-[#fef08a] font-num tabular-nums shadow-sm">
                         {card.progressText}
                       </div>
 
