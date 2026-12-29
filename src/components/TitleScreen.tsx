@@ -26,7 +26,6 @@ interface TitleScreenProps {
   championshipCups: number;
   careerUnlockedWorld: number;
   careerClearedStages: number;
-  parkourClearedCount?: number;
   bestEndlessScore: number;
   bestEndlessDistance: number;
   equippedSkinName: string;
@@ -80,7 +79,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   championshipCups,
   careerUnlockedWorld,
   careerClearedStages,
-  parkourClearedCount = 0,
   bestEndlessScore,
   bestEndlessDistance,
   equippedSkinName,
@@ -225,10 +223,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     },
     {
       id: 'parkour',
-      badge: 'FREE • 30 LOCATIONS',
+      badge: 'FREE • 100 WORLDS',
       title: 'PARKOUR CHALLENGE',
-      subtitle: 'First-person wall-run & slide parkour',
-      progressText: `FREE • ${parkourClearedCount}/30 Locations`,
+      subtitle: 'Solo chase parkour • 1,000 Stages',
+      progressText: `FREE • W${careerUnlockedWorld}/100 • ${careerClearedStages} Cleared`,
       ctaLabel: 'PLAY PARKOUR',
       ctaTestId: 'mode-career-btn',
       posterSrc: parkourChallengePoster,
@@ -541,7 +539,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           e.stopPropagation();
                           if (!isActive) {
                             onChangeActiveIndex(idx);
-                            return;
                           }
                           card.onPlay();
                         }}

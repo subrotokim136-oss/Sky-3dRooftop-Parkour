@@ -360,14 +360,6 @@ export function buildThemedWorld(
     return ((worldConfig.id - 1) * 3 + 2) % 8;
   })();
 
-  const cloudMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: worldConfig.cloudColor,
-      roughness: 0.92,
-      metalness: 0.0,
-      fog: false,
-    }),
-  );
   const puffGeo = trackGeo(new THREE.SphereGeometry(1, 10, 8));
   const skyLanterns: THREE.Mesh[] = [];
   const skyBirds: THREE.Group[] = [];
@@ -791,34 +783,67 @@ export function buildThemedWorld(
     }
   }
 
-  // Ambient Stylized Clouds (fewer/lighter on starry/lantern skies so hero sky props shine!)
-  const cloudCount = skyVariantIndex === 3 || skyVariantIndex === 6 ? 6 : 11;
+  // Soft Painterly Radial Billowing Clouds (zero flat polygon blobs!)
+  const makeSoftCloudTex = (): THREE.CanvasTexture => {
+    const cv = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+    if (!cv) {
+      const dummy = new THREE.CanvasTexture({ width: 1, height: 1 } as HTMLCanvasElement);
+      createdSkyTextures.push(dummy);
+      return dummy;
+    }
+    cv.width = 512;
+    cv.height = 256;
+    const ctx = cv.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, 512, 256);
+      const puffs: Array<[number, number, number, number]> = [
+        [130, 152, 82, 0.62],
+        [210, 120, 96, 0.82],
+        [298, 114, 102, 0.88],
+        [376, 148, 78, 0.62],
+        [256, 168, 120, 0.72],
+      ];
+      for (const [px, py, pr, a] of puffs) {
+        const g = ctx.createRadialGradient(px, py - pr * 0.14, pr * 0.12, px, py, pr);
+        g.addColorStop(0, `rgba(255,255,255,${a})`);
+        g.addColorStop(0.62, `rgba(245,248,255,${a * 0.62})`);
+        g.addColorStop(1, 'rgba(245,248,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    createdSkyTextures.push(tex);
+    return tex;
+  };
+  const softCloudTex = makeSoftCloudTex();
+  const cloudCount = skyVariantIndex === 3 || skyVariantIndex === 6 ? 7 : 12;
   for (let c = 0; c < cloudCount; c++) {
-    const cloud = new THREE.Group();
     const angle = (c / cloudCount) * Math.PI * 2;
-    const radius = 115 + (c % 3) * 45;
-    cloud.position.set(
-      40 + Math.cos(angle) * radius,
-      30 + (c % 4) * 8,
+    const radius = 122 + (c % 3) * 48;
+    const cMat = trackMat(
+      new THREE.SpriteMaterial({
+        map: softCloudTex,
+        color: worldConfig.cloudColor,
+        transparent: true,
+        opacity: isNightSky ? 0.42 : 0.78,
+        depthWrite: false,
+        fog: false,
+      }),
+    );
+    const sp = new THREE.Sprite(cMat);
+    const sW = (skyVariantIndex === 7 ? 42 : 34) + (c % 4) * 10;
+    const sH = sW * (skyVariantIndex === 7 ? 0.36 : 0.48);
+    sp.scale.set(sW, sH, 1);
+    sp.position.set(
+      28 + Math.cos(angle) * radius,
+      36 + (c % 4) * 10,
       -95 + Math.sin(angle) * radius,
     );
-    const baseScale = (skyVariantIndex === 7 ? 8.0 : 6.0) + (c % 4) * 2.0;
-    for (const [px, py, pz, ps] of [
-      [0, 0, 0, 1.15],
-      [1.1, -0.2, 0.2, 0.85],
-      [-1.1, -0.15, -0.1, 0.9],
-      [0.45, 0.55, 0, 0.75],
-    ]) {
-      const m = new THREE.Mesh(puffGeo, cloudMat);
-      m.position.set(px * baseScale, py * baseScale * 0.55, pz * baseScale);
-      m.scale.set(
-        ps * baseScale * (skyVariantIndex === 7 ? 1.5 : 1.0),
-        ps * baseScale * (skyVariantIndex === 7 ? 0.34 : 0.62),
-        ps * baseScale * 0.75,
-      );
-      cloud.add(m);
-    }
-    cloudsGroup.add(cloud);
+    cloudsGroup.add(sp);
   }
 
   // Signature Animated Sky Props for each sky location!
@@ -1580,6 +1605,20 @@ export function buildThemedWorld(
       for (const side of [-1, 1] as const) {
         addSoloCorridorBorder(spanGroup, wallLen, side, wallCenterZ, wallHeight, true);
 
+        // Glowing modern Parkour edge energy trim & forward lane speed dashes
+        const deckGlowTrim = new THREE.Mesh(parkourDeckTrimGeo, parkourAccentGlowMat);
+        deckGlowTrim.scale.set(1, 1, spanLen);
+        deckGlowTrim.position.set(side * (visualSlabW * 0.5 - 0.14), 0.024, 0);
+        spanGroup.add(deckGlowTrim);
+
+        const dashCount = Math.floor(spanLen / 9);
+        for (let di = 0; di < dashCount; di++) {
+          const dz = -spanLen * 0.5 + 4.5 + di * 9;
+          const dash = new THREE.Mesh(parkourDashBarGeo, parkourDashGlowMat);
+          dash.position.set(side * (visualSlabW * 0.175), 0.022, dz);
+          spanGroup.add(dash);
+        }
+
         // Weathered spillway baffle blocks strictly on spillway_dam worlds
         if (!isOpenCorridor) {
           const step = 7.8;
@@ -1744,6 +1783,15 @@ export function buildThemedWorld(
           for (const side of [-1, 1] as const) {
             addSoloCorridorBorder(gapWallGroup, gap.length, side, 0, wallHeight, false);
           }
+          // Glowing takeoff & landing edge strips for crisp jump timing
+          for (const edgeSign of [-1, 1] as const) {
+            const lip = new THREE.Mesh(
+              trackGeo(new THREE.BoxGeometry(effectiveWidth, 0.12, 0.42)),
+              parkourAccentGlowMat,
+            );
+            lip.position.set(0, 0.07, edgeSign * (gap.length * 0.5 - 0.21));
+            gapWallGroup.add(lip);
+          }
           worldGroup.add(gapWallGroup);
         }
         curS = gap.localS + gap.length;
@@ -1853,31 +1901,29 @@ export function buildThemedWorld(
           buntingFlags.push(flag);
         }
 
-        // Parkour-Challenge style glowing spinning portal ring & towering sky beam at Finish Arch!
-        if (!isAdventure) {
-          finishPortalDisc = new THREE.Mesh(
-            trackGeo(new THREE.TorusGeometry(effectiveWidth * 0.42, 0.26, 12, 32)),
-            parkourAccentGlowMat,
-          );
-          finishPortalDisc.position.set(0, 3.6, 0.15);
-          archGroup.add(finishPortalDisc);
+        // Glowing spinning portal ring & towering sky beam at Finish Arch (all modes!)
+        finishPortalDisc = new THREE.Mesh(
+          trackGeo(new THREE.TorusGeometry(effectiveWidth * 0.42, 0.26, 12, 32)),
+          parkourAccentGlowMat,
+        );
+        finishPortalDisc.position.set(0, 3.6, 0.15);
+        archGroup.add(finishPortalDisc);
 
-          const goalSkyBeam = new THREE.Mesh(
-            trackGeo(new THREE.CylinderGeometry(1.15, 3.4, 98, 14, 1, true)),
-            trackMat(
-              new THREE.MeshBasicMaterial({
-                color: brightAccentCol,
-                transparent: true,
-                opacity: isNightSky ? 0.36 : 0.28,
-                blending: THREE.AdditiveBlending,
-                side: THREE.DoubleSide,
-                depthWrite: false,
-              }),
-            ),
-          );
-          goalSkyBeam.position.set(0, 49, 0);
-          archGroup.add(goalSkyBeam);
-        }
+        const goalSkyBeam = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(1.15, 3.4, 98, 14, 1, true)),
+          trackMat(
+            new THREE.MeshBasicMaterial({
+              color: brightAccentCol,
+              transparent: true,
+              opacity: isNightSky ? 0.34 : 0.22,
+              blending: THREE.AdditiveBlending,
+              side: THREE.DoubleSide,
+              depthWrite: false,
+            }),
+          ),
+        );
+        goalSkyBeam.position.set(0, 49, 0);
+        archGroup.add(goalSkyBeam);
 
         // Grand City Landmark Topper for World Tour destinations
         if (tourTheme) {
@@ -2792,14 +2838,12 @@ export function buildThemedWorld(
         }
       }
 
-      // Glowing Parkour-Challenge style downward warning chevrons ("SLIDE UNDER!")
-      if (!isAdventure) {
-        const chOff = Math.min(2.6, spanW * 0.28);
-        for (const cx of [-chOff, 0, chOff]) {
-          const ch = new THREE.Mesh(slideWarnChevronGeo, slideWarnChevronMat);
-          ch.position.set(cx, 1.98, 0.42);
-          pipeGroup.add(ch);
-        }
+      // Glowing downward warning chevrons ("SLIDE UNDER!") across all modes
+      const chOff = Math.min(2.6, spanW * 0.28);
+      for (const cx of [-chOff, 0, chOff]) {
+        const ch = new THREE.Mesh(slideWarnChevronGeo, slideWarnChevronMat);
+        ch.position.set(cx, 1.98, 0.42);
+        pipeGroup.add(ch);
       }
 
       worldGroup.add(pipeGroup);
@@ -3027,7 +3071,7 @@ export function buildThemedWorld(
 
         const railGeo = trackGeo(new THREE.BoxGeometry(0.16, 0.26, slopeLen));
         const strutGeo = trackGeo(new THREE.BoxGeometry(0.18, rampH, 0.24));
-        const railMat = isAdventure ? darkWoodMat : rampGlowRailMat;
+        const railMat = rampGlowRailMat;
         for (const side of [-1, 1]) {
           const rail = new THREE.Mesh(railGeo, railMat);
           rail.position.set(side * (rampW * 0.5 + 0.05), rampH * 0.5 + 0.09, 0);
