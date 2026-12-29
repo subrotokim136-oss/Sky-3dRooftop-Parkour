@@ -139,13 +139,79 @@ export class ParkourAudioEngine {
   }
 
   public playCoin(): void { this.playTone(987.77, 1318.51, 0.12, 'sine', 0.22); }
-  public playJump(): void { this.playTone(260, 580, 0.14, 'triangle', 0.28); }
-  public playDoubleJump(): void { this.playTone(420, 920, 0.18, 'triangle', 0.3); }
+  public playJump(): void {
+    this.playTone(235, 520, 0.13, 'triangle', 0.22);
+    if (this.settings.muted || this.settings.sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.ensurePinkNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(620, now);
+    bp.frequency.exponentialRampToValueAtTime(1650, now + 0.12);
+    bp.Q.value = 1.5;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now, Math.random() * 1.1, 0.16);
+    src.stop(now + 0.16);
+  }
+  public playDoubleJump(): void {
+    this.playTone(390, 880, 0.16, 'triangle', 0.24);
+    if (this.settings.muted || this.settings.sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.ensurePinkNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(980, now);
+    bp.frequency.exponentialRampToValueAtTime(2400, now + 0.16);
+    bp.Q.value = 1.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.24, now + 0.018);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now, Math.random() * 1.1, 0.2);
+    src.stop(now + 0.2);
+  }
   public playSlide(): void { this.playTone(320, 110, 0.2, 'sawtooth', 0.14); }
   public playLaneSwitch(): void { this.playTone(340, 470, 0.075, 'sine', 0.15); }
   public playTurn90(): void { this.playTone(380, 740, 0.15, 'triangle', 0.25); }
   public playSpeedBoost(): void { this.playTone(330, 1100, 0.28, 'sawtooth', 0.2); }
-  public playLand(): void { this.playTone(135, 65, 0.08, 'triangle', 0.2); }
+  public playLand(): void {
+    this.playTone(125, 48, 0.095, 'triangle', 0.26);
+    if (this.settings.muted || this.settings.sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.ensurePinkNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(740, now);
+    bp.frequency.exponentialRampToValueAtTime(260, now + 0.075);
+    bp.Q.value = 1.4;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now, Math.random() * 1.1, 0.095);
+    src.stop(now + 0.095);
+  }
 
   public playPickupItem(): void {
     this.playTone(587.33, 880, 0.1, 'triangle', 0.24);
@@ -500,36 +566,36 @@ export class ParkourAudioEngine {
     const pitchBias = isRight ? 1.05 : 0.94;
     const volScale = Math.min(1.2, 0.78 + speedRatio * 0.24);
 
-    // Solid heel-strike sub-thud on stone
+    // Solid heel-strike sub-thud on stone/wood
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(98 * pitchBias, now);
-    osc.frequency.exponentialRampToValueAtTime(42 * pitchBias, now + 0.068);
+    osc.frequency.setValueAtTime(104 * pitchBias, now);
+    osc.frequency.exponentialRampToValueAtTime(42 * pitchBias, now + 0.072);
     g.gain.setValueAtTime(0.001, now);
-    g.gain.linearRampToValueAtTime(0.16 * volScale, now + 0.006);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.072);
+    g.gain.linearRampToValueAtTime(0.21 * volScale, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.076);
     osc.connect(g);
     g.connect(this.sfxGain);
     osc.start(now);
-    osc.stop(now + 0.08);
+    osc.stop(now + 0.084);
 
-    // Short stone-grit boot scuff using pink noise bandpass
+    // Crisp stone-grit boot scuff using pink noise bandpass
     const scuff = ctx.createBufferSource();
     scuff.buffer = this.ensurePinkNoiseBuffer(ctx);
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(1150 * pitchBias, now);
-    bp.Q.setValueAtTime(1.8, now);
+    bp.frequency.setValueAtTime(1220 * pitchBias, now);
+    bp.Q.setValueAtTime(1.75, now);
     const sg = ctx.createGain();
     sg.gain.setValueAtTime(0.001, now);
-    sg.gain.linearRampToValueAtTime(0.085 * volScale, now + 0.008);
-    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
+    sg.gain.linearRampToValueAtTime(0.115 * volScale, now + 0.007);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.052);
     scuff.connect(bp);
     bp.connect(sg);
     sg.connect(this.sfxGain);
-    scuff.start(now, Math.random() * 1.4, 0.055);
-    scuff.stop(now + 0.055);
+    scuff.start(now, Math.random() * 1.4, 0.06);
+    scuff.stop(now + 0.06);
   }
 
   /**
@@ -700,6 +766,75 @@ export class ParkourAudioEngine {
       this.playTone(220.0, 146.83, 0.42, 'sawtooth', 0.28);
       this.playTone(110.0, 82.41, 0.48, 'triangle', 0.3);
     }, 140);
+  }
+
+  public playCrystalChime(): void {
+    if (this.settings.muted || this.settings.sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    this.playTone(987.77, 1318.5, 0.14, 'sine', 0.2);
+    window.setTimeout(() => {
+      this.playTone(1318.5, 1975.5, 0.18, 'triangle', 0.18);
+    }, 55);
+  }
+
+  public playSlideWhoosh(): void {
+    if (this.settings.muted || this.settings.sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const buf = this.ensurePinkNoiseBuffer(ctx);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1400, now);
+    filter.frequency.exponentialRampToValueAtTime(340, now + 0.36);
+    filter.Q.value = 1.6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.28, now + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now);
+    src.stop(now + 0.42);
+  }
+
+  public playWallRunAttach(): void {
+    if (this.settings.muted || this.settings.sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    this.playTone(260, 120, 0.09, 'triangle', 0.24);
+    this.playTone(440, 620, 0.11, 'sine', 0.12);
+  }
+
+  public playBouncePad(): void {
+    if (this.settings.muted || this.settings.sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    this.playTone(180, 680, 0.22, 'sine', 0.28);
+    this.playTone(260, 880, 0.26, 'triangle', 0.2);
+  }
+
+  public playCheckpointChime(): void {
+    if (this.settings.muted || this.settings.sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    this.playTone(523.25, 659.25, 0.16, 'triangle', 0.22);
+    window.setTimeout(() => this.playTone(659.25, 783.99, 0.18, 'triangle', 0.22), 70);
+    window.setTimeout(() => this.playTone(783.99, 1046.5, 0.28, 'sine', 0.24), 140);
+  }
+
+  public playGoalPortal(): void {
+    if (this.settings.muted || this.settings.sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx || !this.sfxGain) return;
+    const chord = [523.25, 659.25, 783.99, 1046.5];
+    chord.forEach((f, i) => {
+      window.setTimeout(() => this.playTone(f, f * 1.03, 0.45, 'triangle', 0.24), i * 80);
+    });
   }
 
   public dispose(): void {

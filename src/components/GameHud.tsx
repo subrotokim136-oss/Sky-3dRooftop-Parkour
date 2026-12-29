@@ -177,8 +177,8 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             </div>
           ) : (
-            <div className="bg-[rgba(15,23,42,0.86)] border-2 border-[#0f172a] rounded-xl px-2 sm:px-2.5 py-1.5 sm:py-2 shadow-[0_3px_0_rgba(15,23,42,0.9)]">
-              <div className="text-[9px] sm:text-[11px] font-extrabold tracking-wide text-[#fde047] leading-tight whitespace-nowrap truncate">
+            <div className="bg-[rgba(12,10,28,0.74)] border border-[rgba(255,255,255,0.2)] rounded-2xl px-2.5 sm:px-3 py-1.5 sm:py-2 shadow-[0_6px_22px_rgba(0,0,0,0.45)]">
+              <div className="text-[9px] sm:text-[11px] font-extrabold tracking-wide text-[#e9d5ff] leading-tight whitespace-nowrap truncate">
                 {hud.mode === 'world_tour'
                   ? `${hud.cityFlag} CITY #${hud.cityId} — ${hud.cityName.toUpperCase()}`
                   : hud.mode === 'endless'
@@ -187,11 +187,13 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
 
               <div className="mt-1 sm:mt-1.5 flex items-center gap-1.5 sm:gap-2">
-                <div className="relative flex-1 h-2 sm:h-2.5 bg-[#1e293b] border border-[#0f172a] rounded-full overflow-hidden">
+                <div className="relative flex-1 h-2 sm:h-2.5 bg-[rgba(255,255,255,0.14)] border border-[rgba(255,255,255,0.12)] rounded-full overflow-hidden">
                   <div
                     ref={progressFillRef}
-                    className={`h-full origin-left will-change-transform ${
-                      hud.mode === 'endless' ? 'bg-[#facc15]' : 'bg-[#14b8a6]'
+                    className={`h-full origin-left will-change-transform rounded-full ${
+                      hud.mode === 'endless'
+                        ? 'bg-gradient-to-r from-[#f59e0b] to-[#fde047]'
+                        : 'bg-gradient-to-r from-[#38ff8c] to-[#22d3ee]'
                     }`}
                     style={{ transform: `scaleX(${Math.max(0.02, hud.progress)})` }}
                   />
@@ -327,10 +329,10 @@ export const GameHud: React.FC<GameHudProps> = ({
                       ? 'bg-[#facc15] hover:bg-[#fde047] text-[#0f172a] border-[#0f172a]'
                       : 'bg-[rgba(22,33,52,0.82)] hover:bg-[rgba(30,41,59,0.94)] text-white border-[rgba(203,213,225,0.42)]'
                   }`
-                : `arcade-btn cursor-pointer border-2 border-[#0f172a] rounded-xl px-1.5 sm:px-2.5 py-1.5 sm:py-2 flex flex-col items-center justify-center min-w-[44px] sm:min-w-[56px] min-h-[44px] ${
+                : `cursor-pointer border rounded-xl px-2 sm:px-2.5 py-1.5 flex flex-col items-center justify-center min-w-[44px] sm:min-w-[58px] min-h-[40px] shadow-[0_4px_14px_rgba(0,0,0,0.4)] transition-colors ${
                     cameraMode === 'pov'
-                      ? 'bg-[#facc15] hover:bg-[#fde047] text-[#0f172a]'
-                      : 'bg-[#f8fafc] hover:bg-white text-[#0f172a]'
+                      ? 'bg-[#facc15] hover:bg-[#fde047] text-[#0f172a] border-[#fef08a]'
+                      : 'bg-[rgba(15,18,38,0.78)] hover:bg-[rgba(30,36,68,0.92)] text-white border-[rgba(255,255,255,0.28)]'
                   }`
             }
           >
@@ -361,14 +363,14 @@ export const GameHud: React.FC<GameHudProps> = ({
                       ? 'bg-[rgba(51,65,85,0.84)] text-[#cbd5e1] border-[rgba(148,163,184,0.35)]'
                       : 'bg-[rgba(22,33,52,0.82)] hover:bg-[rgba(30,41,59,0.94)] text-white border-[rgba(203,213,225,0.42)]'
                   }`
-                : `arcade-btn cursor-pointer border-2 border-[#0f172a] rounded-xl px-1.5 sm:px-2.5 py-1.5 sm:py-2 flex flex-col items-center justify-center min-w-[44px] sm:min-w-[56px] min-h-[44px] ${
+                : `cursor-pointer border rounded-xl px-2 sm:px-2.5 py-1.5 flex flex-col items-center justify-center min-w-[44px] sm:min-w-[58px] min-h-[40px] shadow-[0_4px_14px_rgba(0,0,0,0.4)] transition-colors ${
                     muted
-                      ? 'bg-[#cbd5e1] text-[#334155]'
-                      : 'bg-[#f8fafc] hover:bg-white text-[#0f172a]'
+                      ? 'bg-[rgba(30,36,64,0.72)] text-[#94a3b8] border-[rgba(255,255,255,0.18)]'
+                      : 'bg-[rgba(15,18,38,0.78)] hover:bg-[rgba(30,36,68,0.92)] text-white border-[rgba(255,255,255,0.28)]'
                   }`
             }
           >
-            <AudioIcon muted={muted} className={isSoloChase ? 'w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0' : 'w-4 h-4'} />
+            <AudioIcon muted={muted} waveColor={muted ? undefined : '#f8fafc'} className={isSoloChase ? 'w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0' : 'w-4 h-4'} />
             <span
               className={
                 isSoloChase
@@ -391,7 +393,7 @@ export const GameHud: React.FC<GameHudProps> = ({
             className={
               isSoloChase
                 ? 'cursor-pointer bg-[rgba(22,33,52,0.82)] hover:bg-[rgba(30,41,59,0.94)] text-white border border-[rgba(203,213,225,0.42)] rounded-lg px-1.5 sm:px-2.5 py-1.5 flex items-center justify-center gap-1 min-h-[32px] shadow-[0_2px_6px_rgba(15,23,42,0.4)] transition-colors'
-                : 'arcade-btn cursor-pointer bg-[#f97316] hover:bg-[#fb923c] text-white border-2 border-[#0f172a] rounded-xl px-1.5 sm:px-2.5 py-1.5 sm:py-2 flex flex-col items-center justify-center min-w-[44px] sm:min-w-[56px] min-h-[44px]'
+                : 'cursor-pointer bg-[rgba(234,88,12,0.82)] hover:bg-[rgba(249,115,22,0.94)] text-white border border-[#fdba74] rounded-xl px-2 sm:px-2.5 py-1.5 flex flex-col items-center justify-center min-w-[44px] sm:min-w-[58px] min-h-[40px] shadow-[0_4px_16px_rgba(234,88,12,0.38)] transition-colors'
             }
           >
             <PauseIcon className={isSoloChase ? 'w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0' : 'w-4 h-4'} />
@@ -641,10 +643,10 @@ export const GameHud: React.FC<GameHudProps> = ({
                       ? 'bg-[#facc15] text-[#0f172a] border-white ring-2 ring-white'
                       : 'bg-[rgba(29,43,64,0.84)] hover:bg-[rgba(39,56,82,0.94)] text-white border-[rgba(203,213,225,0.52)]'
                   }`
-                : `game-control-btn arcade-btn cursor-pointer w-14 h-14 sm:w-[74px] sm:h-[74px] rounded-2xl border-[3px] border-[#0f172a] flex items-center justify-center ${
+                : `game-control-btn cursor-pointer w-14 h-14 sm:w-[70px] sm:h-[70px] rounded-2xl border-2 flex items-center justify-center shadow-[0_6px_22px_rgba(0,0,0,0.45)] transition-transform active:scale-95 ${
                     turnLeftActive
-                      ? 'bg-[#facc15] text-[#0f172a] ring-4 ring-white'
-                      : 'bg-[rgba(248,250,252,0.94)] hover:bg-white text-[#0f172a]'
+                      ? 'bg-[#facc15] text-[#0f172a] border-[#fef08a] ring-2 ring-white'
+                      : 'bg-[rgba(12,10,30,0.68)] hover:bg-[rgba(28,24,58,0.88)] text-white border-[rgba(255,255,255,0.28)]'
                   }`
             }
           >
@@ -667,10 +669,10 @@ export const GameHud: React.FC<GameHudProps> = ({
                       ? 'bg-[#facc15] text-[#0f172a] border-white ring-2 ring-white'
                       : 'bg-[rgba(29,43,64,0.84)] hover:bg-[rgba(39,56,82,0.94)] text-white border-[rgba(203,213,225,0.52)]'
                   }`
-                : `game-control-btn arcade-btn cursor-pointer w-14 h-14 sm:w-[74px] sm:h-[74px] rounded-2xl border-[3px] border-[#0f172a] flex items-center justify-center ${
+                : `game-control-btn cursor-pointer w-14 h-14 sm:w-[70px] sm:h-[70px] rounded-2xl border-2 flex items-center justify-center shadow-[0_6px_22px_rgba(0,0,0,0.45)] transition-transform active:scale-95 ${
                     turnRightActive
-                      ? 'bg-[#facc15] text-[#0f172a] ring-4 ring-white'
-                      : 'bg-[rgba(248,250,252,0.94)] hover:bg-white text-[#0f172a]'
+                      ? 'bg-[#facc15] text-[#0f172a] border-[#fef08a] ring-2 ring-white'
+                      : 'bg-[rgba(12,10,30,0.68)] hover:bg-[rgba(28,24,58,0.88)] text-white border-[rgba(255,255,255,0.28)]'
                   }`
             }
           >
@@ -749,10 +751,10 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     if (hud.heldItem) onUseItem();
                   }}
-                  className={`game-control-btn arcade-btn rounded-2xl border-[3px] border-[#0f172a] px-3 sm:px-4 py-1.5 sm:py-2 flex items-center gap-2 transition-colors ${
+                  className={`game-control-btn rounded-2xl border-2 px-3 sm:px-4 py-1.5 sm:py-2 flex items-center gap-2 transition-colors shadow-[0_6px_20px_rgba(0,0,0,0.45)] ${
                     hud.heldItem && heldMeta
-                      ? `cursor-pointer ${heldMeta.bg} ${heldMeta.text} ring-2 ring-white`
-                      : 'bg-[rgba(15,23,42,0.62)] text-[#cbd5e1] opacity-80 cursor-default'
+                      ? `cursor-pointer ${heldMeta.bg} ${heldMeta.text} border-white ring-2 ring-white`
+                      : 'bg-[rgba(12,10,30,0.68)] border-[rgba(255,255,255,0.22)] text-[#cbd5e1] cursor-default'
                   }`}
                 >
                   {hud.heldItem && heldMeta ? (
@@ -785,9 +787,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     onSlide();
                   }}
-                  className="game-control-btn arcade-btn cursor-pointer bg-[#f97316] hover:bg-[#fb923c] text-white border-[3px] border-[#0f172a] rounded-2xl px-2.5 sm:px-4 h-14 sm:h-[72px] min-w-[58px] sm:min-w-[82px] flex flex-col items-center justify-center"
+                  className="game-control-btn cursor-pointer bg-[rgba(234,88,12,0.88)] hover:bg-[rgba(249,115,22,0.96)] active:scale-95 text-white border-2 border-[#fdba74] rounded-2xl px-2.5 sm:px-4 h-14 sm:h-[72px] min-w-[58px] sm:min-w-[82px] shadow-[0_6px_22px_rgba(234,88,12,0.45)] flex flex-col items-center justify-center transition-transform"
                 >
-                  <span className="font-display text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap">
+                  <span className="font-display text-xs sm:text-sm font-extrabold tracking-wide whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
                     SLIDE
                   </span>
                 </button>
@@ -801,9 +803,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     onJump();
                   }}
-                  className="game-control-btn arcade-btn cursor-pointer bg-[#14b8a6] hover:bg-[#2dd4bf] text-white border-[3px] border-[#0f172a] rounded-2xl px-2.5 sm:px-4 h-14 sm:h-[72px] min-w-[58px] sm:min-w-[82px] flex flex-col items-center justify-center"
+                  className="game-control-btn cursor-pointer bg-[rgba(16,185,129,0.88)] hover:bg-[rgba(52,211,153,0.96)] active:scale-95 text-white border-2 border-[#6ee7b7] rounded-2xl px-2.5 sm:px-4 h-14 sm:h-[72px] min-w-[58px] sm:min-w-[82px] shadow-[0_6px_24px_rgba(16,185,129,0.48)] flex flex-col items-center justify-center transition-transform"
                 >
-                  <span className="font-display text-xs sm:text-sm font-bold tracking-wide whitespace-nowrap">
+                  <span className="font-display text-xs sm:text-sm font-extrabold tracking-wide whitespace-nowrap drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
                     JUMP
                   </span>
                 </button>
@@ -817,9 +819,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                     e.currentTarget.blur();
                     onDoubleJump();
                   }}
-                  className="game-control-btn arcade-btn cursor-pointer bg-[#facc15] hover:bg-[#fde047] text-[#0f172a] border-[3px] border-[#0f172a] rounded-2xl px-2.5 sm:px-4 h-14 sm:h-[72px] min-w-[68px] sm:min-w-[92px] flex flex-col items-center justify-center"
+                  className="game-control-btn cursor-pointer bg-[rgba(14,165,233,0.9)] hover:bg-[rgba(56,189,248,0.96)] active:scale-95 text-white border-2 border-[#bae6fd] rounded-2xl px-2.5 sm:px-4 h-14 sm:h-[72px] min-w-[68px] sm:min-w-[92px] shadow-[0_6px_24px_rgba(14,165,233,0.45)] flex flex-col items-center justify-center transition-transform"
                 >
-                  <span className="font-display text-[11px] sm:text-sm font-bold tracking-wide whitespace-nowrap leading-tight">
+                  <span className="font-display text-[11px] sm:text-sm font-extrabold tracking-wide whitespace-nowrap leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
                     DBL JUMP
                   </span>
                 </button>

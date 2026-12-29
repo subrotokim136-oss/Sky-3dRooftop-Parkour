@@ -114,6 +114,7 @@ export class ParkourGameEngine {
   private camera!: THREE.PerspectiveCamera;
   private hemiLight!: THREE.HemisphereLight;
   private sunLight!: THREE.DirectionalLight;
+  private rimLight!: THREE.DirectionalLight;
 
   private currentMode: GameMode = 'championship';
   private currentCity: WorldTourCity = getWorldTourCity(1);
@@ -257,7 +258,7 @@ export class ParkourGameEngine {
     }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.99;
+    this.renderer.toneMappingExposure = 1.05;
     this.renderer.setPixelRatio(
       this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2),
     );
@@ -314,9 +315,9 @@ export class ParkourGameEngine {
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
 
-    const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.72);
-    rimLight.position.set(-22, 22, -32);
-    this.scene.add(rimLight);
+    this.rimLight = new THREE.DirectionalLight(0xbae6fd, 0.85);
+    this.rimLight.position.set(-22, 22, -32);
+    this.scene.add(this.rimLight);
 
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.handleResize());
@@ -432,12 +433,16 @@ export class ParkourGameEngine {
         run: () => {
           this.worldConfig = resolvedConfig;
           this.scene.background = new THREE.Color(this.worldConfig.fogColor);
-          this.scene.fog = new THREE.Fog(this.worldConfig.fogColor, 138, 390);
+          this.scene.fog = new THREE.Fog(this.worldConfig.fogColor, 118, 360);
           this.hemiLight.color.setHex(this.worldConfig.hemiSky);
           this.hemiLight.groundColor.setHex(this.worldConfig.hemiGround);
-          this.hemiLight.intensity = this.worldConfig.hemiIntensity * 0.88;
+          this.hemiLight.intensity = Math.max(1.05, this.worldConfig.hemiIntensity * 1.12);
           this.sunLight.color.setHex(this.worldConfig.sunColor);
-          this.sunLight.intensity = this.worldConfig.sunIntensity * 1.06;
+          this.sunLight.intensity = Math.max(1.55, this.worldConfig.sunIntensity * 1.15);
+          this.rimLight.color
+            .set(this.worldConfig.accentHex)
+            .lerp(new THREE.Color(0xffffff), 0.25);
+          this.rimLight.intensity = 0.85;
 
           if (this.textures) this.textures.dispose();
           this.textures = createProceduralTextures(
@@ -523,12 +528,16 @@ export class ParkourGameEngine {
 
     this.worldConfig = config;
     this.scene.background = new THREE.Color(this.worldConfig.fogColor);
-    this.scene.fog = new THREE.Fog(this.worldConfig.fogColor, 138, 390);
+    this.scene.fog = new THREE.Fog(this.worldConfig.fogColor, 118, 360);
     this.hemiLight.color.setHex(this.worldConfig.hemiSky);
     this.hemiLight.groundColor.setHex(this.worldConfig.hemiGround);
-    this.hemiLight.intensity = this.worldConfig.hemiIntensity * 0.88;
+    this.hemiLight.intensity = Math.max(1.05, this.worldConfig.hemiIntensity * 1.12);
     this.sunLight.color.setHex(this.worldConfig.sunColor);
-    this.sunLight.intensity = this.worldConfig.sunIntensity * 1.06;
+    this.sunLight.intensity = Math.max(1.55, this.worldConfig.sunIntensity * 1.15);
+    this.rimLight.color
+      .set(this.worldConfig.accentHex)
+      .lerp(new THREE.Color(0xffffff), 0.25);
+    this.rimLight.intensity = 0.85;
 
     this.textures = createProceduralTextures(
       this.renderer.capabilities.getMaxAnisotropy(),

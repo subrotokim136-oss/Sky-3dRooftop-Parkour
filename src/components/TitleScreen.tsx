@@ -26,6 +26,7 @@ interface TitleScreenProps {
   championshipCups: number;
   careerUnlockedWorld: number;
   careerClearedStages: number;
+  parkourClearedCount?: number;
   bestEndlessScore: number;
   bestEndlessDistance: number;
   equippedSkinName: string;
@@ -79,6 +80,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   championshipCups,
   careerUnlockedWorld,
   careerClearedStages,
+  parkourClearedCount = 0,
   bestEndlessScore,
   bestEndlessDistance,
   equippedSkinName,
@@ -223,11 +225,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     },
     {
       id: 'parkour',
-      badge: 'FREE • 50 WORLDS',
+      badge: 'FREE • 30 LOCATIONS',
       title: 'PARKOUR CHALLENGE',
-      subtitle: 'Solo precision parkour stages',
-      progressText: `FREE • World ${Math.min(50, careerUnlockedWorld)}/50 • ${careerClearedStages} Cleared`,
-      ctaLabel: 'PLAY STAGES',
+      subtitle: 'First-person wall-run & slide parkour',
+      progressText: `FREE • ${parkourClearedCount}/30 Locations`,
+      ctaLabel: 'PLAY PARKOUR',
       ctaTestId: 'mode-career-btn',
       posterSrc: parkourChallengePoster,
       posterAlt: 'Sunlit winding rooftop parkour track with 90-degree corners, speed ramps, and wooden sky bridges',

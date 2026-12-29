@@ -277,16 +277,19 @@ export function buildThemedWorld(
     ? new THREE.Color(0x93c5fd).lerp(accentCol, 0.28)
     : new THREE.Color(0xffe4a1).lerp(new THREE.Color(worldConfig.sunColor), 0.45);
 
+  const skyUniforms = {
+    uTopColor: { value: topCol },
+    uMidColor: { value: midCol },
+    uHorizonColor: { value: horCol },
+    uScatterColor: { value: skyScatterCol },
+    uCelestialDir: { value: heroCelestialDir },
+    uScatterStrength: { value: isNightSky ? 0.34 : 0.46 },
+    uIsNight: { value: isNightSky ? 1.0 : 0.0 },
+    uTime: { value: 0 },
+  };
   const skyMat = trackMat(
     new THREE.ShaderMaterial({
-      uniforms: {
-        uTopColor: { value: topCol },
-        uMidColor: { value: midCol },
-        uHorizonColor: { value: horCol },
-        uScatterColor: { value: skyScatterCol },
-        uCelestialDir: { value: heroCelestialDir },
-        uScatterStrength: { value: isNightSky ? 0.28 : 0.48 },
-      },
+      uniforms: skyUniforms,
       vertexShader: `
         varying vec3 vWorldDir;
         void main() {
@@ -301,7 +304,12 @@ export function buildThemedWorld(
         uniform vec3 uScatterColor;
         uniform vec3 uCelestialDir;
         uniform float uScatterStrength;
+        uniform float uIsNight;
+        uniform float uTime;
         varying vec3 vWorldDir;
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
         void main() {
           vec3 d = normalize(vWorldDir);
           float h = clamp(d.y, -0.15, 1.0);
@@ -310,6 +318,20 @@ export function buildThemedWorld(
           float glow = pow(max(dot(d, normalize(uCelestialDir)), 0.0), 6.0);
           float tight = pow(max(dot(d, normalize(uCelestialDir)), 0.0), 42.0);
           col += uScatterColor * (glow * uScatterStrength + tight * 0.55);
+          // Parkour-Challenge style circular twinkling GLSL stars (zero boxy pixels!)
+          if (uIsNight > 0.5 && d.y > 0.04) {
+            vec2 starGrid = d.xz / max(0.24, d.y + 0.35) * 32.0;
+            vec2 cell = floor(starGrid);
+            vec2 f = fract(starGrid) - 0.5;
+            float rnd = hash(cell);
+            if (rnd > 0.962) {
+              vec2 off = vec2(hash(cell + 13.7), hash(cell + 29.3)) - 0.5;
+              float dist = length(f - off * 0.45);
+              float core = smoothstep(0.11, 0.015, dist);
+              float tw = 0.55 + 0.45 * sin(uTime * 2.4 + rnd * 90.0);
+              col += vec3(0.95, 0.94, 1.0) * core * tw * smoothstep(0.04, 0.24, d.y);
+            }
+          }
           // Soft horizon atmospheric haze band
           float band = exp(-abs(h) * 10.0) * 0.22;
           col = mix(col, uHorizonColor, band);
@@ -657,30 +679,116 @@ export function buildThemedWorld(
     }
   }
 
-  // Crisp Twinkling Starfield on night / dusk / aurora / cosmic / lantern worlds
-  if (isNightSky || skyVariantIndex === 3 || skyVariantIndex === 4 || skyVariantIndex === 6) {
-    const STAR_COUNT = 220;
-    const starPositions = new Float32Array(STAR_COUNT * 3);
-    for (let si = 0; si < STAR_COUNT; si++) {
-      const ang = (si * 2.39996) % (Math.PI * 2);
-      const r = 190 + (si % 6) * 20;
-      starPositions[si * 3] = Math.cos(ang) * r;
-      starPositions[si * 3 + 1] = 28 + ((si * 19) % 120);
-      starPositions[si * 3 + 2] = Math.sin(ang) * r;
+  // Soft Circular Radial Bokeh Star Accent Dots (matching Parkour Challenge — zero harsh square pixels!)
+  let ambientPointsGeo: THREE.BufferGeometry | null = null;
+  let ambientPointsCount = 0;
+  let ambientPoints: THREE.Points | null = null;
+  let finishPortalDisc: THREE.Mesh | null = null;
+  const brightAccentCol = accentCol.clone().lerp(new THREE.Color(0xffffff), 0.24);
+  const parkourAccentGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: brightAccentCol,
+      emissive: accentCol,
+      emissiveIntensity: 1.4,
+      roughness: 0.16,
+      metalness: 0.25,
+    }),
+  );
+  const parkourDeckTrimGeo = trackGeo(new THREE.BoxGeometry(0.22, 0.045, 1));
+  const parkourCapRailGeo = trackGeo(new THREE.BoxGeometry(0.22, 0.1, 1));
+  const parkourDashGlowMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: brightAccentCol,
+      transparent: true,
+      opacity: isNightSky ? 0.55 : 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    }),
+  );
+  const parkourDashBarGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.025, 1.35));
+  const slideWarnChevronMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xff9f1c,
+      emissive: 0xff8a1c,
+      emissiveIntensity: 1.15,
+      roughness: 0.22,
+    }),
+  );
+  const slideWarnChevronGeo = trackGeo(new THREE.ConeGeometry(0.32, 0.42, 3));
+  slideWarnChevronGeo.rotateX(Math.PI);
+
+  // Soft radial bokeh particle field drifting across the race corridor!
+  if (typeof document !== 'undefined') {
+    const pCanvas = document.createElement('canvas');
+    pCanvas.width = 64;
+    pCanvas.height = 64;
+    const pCtx = pCanvas.getContext('2d');
+    if (pCtx) {
+      const pGrad = pCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      pGrad.addColorStop(0, 'rgba(255,255,255,1)');
+      pGrad.addColorStop(0.35, 'rgba(255,255,255,0.75)');
+      pGrad.addColorStop(1, 'rgba(255,255,255,0)');
+      pCtx.fillStyle = pGrad;
+      pCtx.fillRect(0, 0, 64, 64);
     }
-    const starGeo = trackGeo(new THREE.BufferGeometry());
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-    starFieldMat = trackMat(
+    const pTex = new THREE.CanvasTexture(pCanvas);
+    pTex.colorSpace = THREE.SRGBColorSpace;
+    createdSkyTextures.push(pTex);
+
+    ambientPointsCount = 150;
+    const pPos = new Float32Array(ambientPointsCount * 3);
+    for (let i = 0; i < ambientPointsCount; i++) {
+      pPos[i * 3] = (Math.random() - 0.5) * 68;
+      pPos[i * 3 + 1] = -2 + Math.random() * 24;
+      pPos[i * 3 + 2] = (Math.random() - 0.5) * 90;
+    }
+    ambientPointsGeo = trackGeo(new THREE.BufferGeometry());
+    ambientPointsGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+    const ambientMat = trackMat(
       new THREE.PointsMaterial({
-        color: 0xf8fafc,
-        size: 2.35,
-        sizeAttenuation: true,
+        color: isNightSky
+          ? accentCol.clone().lerp(new THREE.Color(0xffffff), 0.35)
+          : new THREE.Color(0xfff3b0).lerp(accentCol, 0.25),
+        map: pTex,
+        size: isNightSky ? 0.72 : 0.62,
         transparent: true,
-        opacity: 0.9,
-        fog: false,
+        opacity: isNightSky ? 0.85 : 0.65,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
       }),
     );
-    celestialGroup.add(new THREE.Points(starGeo, starFieldMat));
+    ambientPoints = new THREE.Points(ambientPointsGeo, ambientMat);
+    ambientPoints.frustumCulled = false;
+    worldGroup.add(ambientPoints);
+
+    // Extra twinkling bokeh stars around moon/sky on night/lantern skies (zero square pixels!)
+    if (!isNightSky && (skyVariantIndex === 3 || skyVariantIndex === 4 || skyVariantIndex === 6)) {
+      const STAR_COUNT = 120;
+      const starPositions = new Float32Array(STAR_COUNT * 3);
+      for (let si = 0; si < STAR_COUNT; si++) {
+        const ang = (si * 2.39996) % (Math.PI * 2);
+        const r = 190 + (si % 6) * 20;
+        starPositions[si * 3] = Math.cos(ang) * r;
+        starPositions[si * 3 + 1] = 28 + ((si * 19) % 120);
+        starPositions[si * 3 + 2] = Math.sin(ang) * r;
+      }
+      const starGeo = trackGeo(new THREE.BufferGeometry());
+      starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+      starFieldMat = trackMat(
+        new THREE.PointsMaterial({
+          color: 0xf8fafc,
+          map: pTex,
+          size: 3.6,
+          sizeAttenuation: true,
+          transparent: true,
+          opacity: 0.85,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          fog: false,
+        }),
+      );
+      celestialGroup.add(new THREE.Points(starGeo, starFieldMat));
+    }
   }
 
   // Ambient Stylized Clouds (fewer/lighter on starry/lantern skies so hero sky props shine!)
@@ -1537,6 +1645,26 @@ export function buildThemedWorld(
       cap.position.set(wallX, 0.56, 0);
       spanGroup.add(cap);
 
+      // Glowing Parkour-Challenge style dual edge energy rails (raised cap bar + flush deck trim)!
+      const glowRail = new THREE.Mesh(parkourCapRailGeo, parkourAccentGlowMat);
+      glowRail.scale.set(1, 1, spanLen);
+      glowRail.position.set(wallX, 0.65, 0);
+      spanGroup.add(glowRail);
+
+      const deckGlowTrim = new THREE.Mesh(parkourDeckTrimGeo, parkourAccentGlowMat);
+      deckGlowTrim.scale.set(1, 1, spanLen);
+      deckGlowTrim.position.set(side * (seg.width * 0.5 - 0.16), 0.024, 0);
+      spanGroup.add(deckGlowTrim);
+
+      // Subtle glowing lane edge speed dashes along straight spans for Parkour forward punch
+      const dashCount = Math.floor(spanLen / 9);
+      for (let di = 0; di < dashCount; di++) {
+        const dz = -spanLen * 0.5 + 4.5 + di * 9;
+        const dash = new THREE.Mesh(parkourDashBarGeo, parkourDashGlowMat);
+        dash.position.set(side * (seg.width * 0.168), 0.02, dz);
+        spanGroup.add(dash);
+      }
+
       // Lightweight rooftop edge details (tubular railing, compact vents, outer antennas)
       const railX = side * (seg.width * 0.5 + 0.24);
       const topBar = new THREE.Mesh(edgeRailBarGeo, railingMetalMat);
@@ -1599,10 +1727,10 @@ export function buildThemedWorld(
               rebarGroup.add(rod);
             }
             const warnEdge = new THREE.Mesh(
-              trackGeo(new THREE.BoxGeometry(seg.width, 0.14, 0.4)),
-              hazardPipeMat,
+              trackGeo(new THREE.BoxGeometry(seg.width, 0.12, 0.44)),
+              parkourAccentGlowMat,
             );
-            warnEdge.position.set(0, 0.16, edgeDir * 0.2);
+            warnEdge.position.set(0, 0.08, edgeDir * 0.22);
             rebarGroup.add(warnEdge);
             worldGroup.add(rebarGroup);
           }
@@ -1723,6 +1851,32 @@ export function buildThemedWorld(
           flag.position.set(fx, 4.35, 0.28);
           archGroup.add(flag);
           buntingFlags.push(flag);
+        }
+
+        // Parkour-Challenge style glowing spinning portal ring & towering sky beam at Finish Arch!
+        if (!isAdventure) {
+          finishPortalDisc = new THREE.Mesh(
+            trackGeo(new THREE.TorusGeometry(effectiveWidth * 0.42, 0.26, 12, 32)),
+            parkourAccentGlowMat,
+          );
+          finishPortalDisc.position.set(0, 3.6, 0.15);
+          archGroup.add(finishPortalDisc);
+
+          const goalSkyBeam = new THREE.Mesh(
+            trackGeo(new THREE.CylinderGeometry(1.15, 3.4, 98, 14, 1, true)),
+            trackMat(
+              new THREE.MeshBasicMaterial({
+                color: brightAccentCol,
+                transparent: true,
+                opacity: isNightSky ? 0.36 : 0.28,
+                blending: THREE.AdditiveBlending,
+                side: THREE.DoubleSide,
+                depthWrite: false,
+              }),
+            ),
+          );
+          goalSkyBeam.position.set(0, 49, 0);
+          archGroup.add(goalSkyBeam);
         }
 
         // Grand City Landmark Topper for World Tour destinations
@@ -2635,6 +2789,16 @@ export function buildThemedWorld(
           const base = new THREE.Mesh(pipePlateGeo, steelMat);
           base.position.set(x, 0.07, 0);
           pipeGroup.add(base);
+        }
+      }
+
+      // Glowing Parkour-Challenge style downward warning chevrons ("SLIDE UNDER!")
+      if (!isAdventure) {
+        const chOff = Math.min(2.6, spanW * 0.28);
+        for (const cx of [-chOff, 0, chOff]) {
+          const ch = new THREE.Mesh(slideWarnChevronGeo, slideWarnChevronMat);
+          ch.position.set(cx, 1.98, 0.42);
+          pipeGroup.add(ch);
         }
       }
 
@@ -4111,6 +4275,22 @@ export function buildThemedWorld(
     updateVisuals(elapsed, dt, collectedCoins, boxCooldowns, projectiles, slimeTraps, trains, cameraPos, coinScale = 1) {
       skyDome.position.copy(cameraPos);
       celestialGroup.position.copy(cameraPos);
+      skyUniforms.uTime.value = elapsed;
+      parkourAccentGlowMat.emissiveIntensity = 1.25 + Math.sin(elapsed * 5.8) * 0.4;
+      if (finishPortalDisc) {
+        finishPortalDisc.rotation.z = elapsed * 1.4;
+      }
+      if (ambientPoints && ambientPointsGeo) {
+        ambientPoints.position.set(cameraPos.x, 0, cameraPos.z - 28);
+        const posAttr = ambientPointsGeo.attributes.position as THREE.BufferAttribute;
+        const arr = posAttr.array as Float32Array;
+        for (let i = 0; i < ambientPointsCount; i++) {
+          arr[i * 3 + 1] += (isNightSky ? -0.9 : 0.7) * dt;
+          if (arr[i * 3 + 1] < -2) arr[i * 3 + 1] = 22;
+          if (arr[i * 3 + 1] > 22) arr[i * 3 + 1] = -2;
+        }
+        posAttr.needsUpdate = true;
+      }
       cloudsGroup.rotation.y = elapsed * (skyVariantIndex === 2 ? 0.014 : 0.008);
       if (sunRaySprite) {
         sunRaySprite.material.rotation = elapsed * 0.08;

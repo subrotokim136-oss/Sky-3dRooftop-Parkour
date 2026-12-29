@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CareerWorldsModal } from './components/CareerWorldsModal';
+import { ActionParkourView } from './components/ActionParkourView';
 import { CapturedModal } from './components/CapturedModal';
 import { ChampionshipModal } from './components/ChampionshipModal';
 import { DailyRewardModal } from './components/DailyRewardModal';
+import { ParkourLocationsModal } from './components/ParkourLocationsModal';
 import { GameHud } from './components/GameHud';
 import { HowToPlayModal } from './components/HowToPlayModal';
 import {
@@ -70,6 +71,7 @@ const STORAGE_DAILY_SPIN_REWARD = 'sunlit_dash_daily_spin_reward';
 const STORAGE_ONSCREEN_BUTTONS = 'sunlit_dash_onscreen_buttons';
 const STORAGE_WT_MODE_UNLOCKED = 'sunlit_dash_wt_mode_unlocked';
 const STORAGE_CHAMP_MODE_UNLOCKED = 'sunlit_dash_champ_mode_unlocked';
+const STORAGE_PARKOUR_CLEARED_LOCS = 'skyline_parkour_cleared_locs_v1';
 
 type ActiveModal =
   | 'none'
@@ -226,6 +228,24 @@ export default function App() {
   const [loadingFading, setLoadingFading] = useState<boolean>(false);
   const [loadAttempt, setLoadAttempt] = useState<number>(0);
   const bootCompletedRef = useRef<boolean>(false);
+
+  // First-Person Action Parkour (30 Unique Locations)
+  const [actionParkourLocId, setActionParkourLocId] = useState<number | null>(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      if (p.get('autostart') === '1' && p.get('mode') === 'action_parkour') {
+        const rawLoc = Math.floor(Number(p.get('loc')) || 1);
+        return Math.max(1, Math.min(30, rawLoc));
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+  const [clearedParkourLocs, setClearedParkourLocs] = useState<number[]>(() => {
+    const raw = readStoredJson<number[]>(STORAGE_PARKOUR_CLEARED_LOCS, []);
+    return Array.isArray(raw) ? raw.filter((n) => Number.isInteger(n) && n >= 1 && n <= 30) : [];
+  });
 
   // Persistent Player Progression & Main Coin Wallet
   const [walletCoins, setWalletCoins] = useState<number>(() =>
@@ -484,6 +504,13 @@ export default function App() {
       return;
     }
 
+    // When inside Action Parkour (30-location 1P mode), unmount lobby engine so only ONE WebGL context runs at 60 FPS
+    if (actionParkourLocId !== null) {
+      setLoadingVisible(false);
+      setLoadingFading(false);
+      return;
+    }
+
     const autostart = params.get('autostart') === '1';
     const initialModeParam = params.get('mode') as GameMode | null;
     const initialCityParam = Math.max(1, Math.min(50, Number(params.get('city')) || 1));
@@ -491,8 +518,14 @@ export default function App() {
     const worldParam = Math.max(1, Math.min(100, Number(params.get('world')) || 1));
     const simulateErrorOnce = params.get('simulateLoadError') === '1' && loadAttempt === 0;
 
-    setLoadingVisible(true);
-    setLoadingFading(false);
+    if (bootCompletedRef.current) {
+      // Fast silent lobby return when coming back from Action Parkour
+      setLoadingVisible(false);
+      setLoadingFading(false);
+    } else {
+      setLoadingVisible(true);
+      setLoadingFading(false);
+    }
     setLoadSnap({
       status: 'loading',
       percent: 0,
@@ -573,9 +606,9 @@ export default function App() {
         engineRef.current = null;
       }
     };
-    // Run startup boot sequence on initial mount and explicit Retry clicks only
+    // Run startup boot sequence on initial mount, explicit Retry clicks, and Action Parkour enter/exit
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loadAttempt]);
+  }, [loadAttempt, actionParkourLocId !== null]);
 
   const handleToggleCamera = useCallback(() => {
     setCameraMode((prev) => {
@@ -878,9 +911,33 @@ export default function App() {
     }
   }, [hud.mode]);
 
+  const handleCompleteActionParkour = useCallback((locId: number, coinsEarned: number) => {
+    setClearedParkourLocs((prev) => {
+      if (prev.includes(locId)) return prev;
+      const next = [...prev, locId].sort((a, b) => a - b);
+      try {
+        window.localStorage.setItem(STORAGE_PARKOUR_CLEARED_LOCS, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+    if (coinsEarned > 0) {
+      setWalletCoins((prev) => {
+        const next = prev + Math.floor(coinsEarned);
+        try {
+          window.localStorage.setItem(STORAGE_WALLET_COINS, String(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    }
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || loadingVisible || pendingStart) return;
+      if (e.repeat || loadingVisible || pendingStart || actionParkourLocId !== null) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -981,7 +1038,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleToggleCamera, handleToggleAudio, activeModal, loadingVisible, pendingStart, isWorldTourUnlocked]);
+  }, [handleToggleCamera, handleToggleAudio, activeModal, loadingVisible, pendingStart, isWorldTourUnlocked, actionParkourLocId]);
 
   const pauseStageLabel =
     hud.mode === 'world_tour'
@@ -1000,7 +1057,7 @@ export default function App() {
         className="w-full h-full game-canvas-surface"
       />
 
-      {hud.phase === 'title' && activeModal === 'none' && (
+      {actionParkourLocId === null && hud.phase === 'title' && activeModal === 'none' && (
         <TitleScreen
           walletCoins={walletCoins}
           totalWorldTourStars={totalWorldTourStars}
@@ -1009,6 +1066,7 @@ export default function App() {
           championshipCups={championshipCups}
           careerUnlockedWorld={effectiveCareerUnlockedWorld}
           careerClearedStages={effectiveCareerClearedStages}
+          parkourClearedCount={clearedParkourLocs.length}
           bestEndlessScore={bestEndlessScore}
           bestEndlessDistance={bestEndlessDistance}
           equippedSkinName={getSkinById(equippedSkin).name}
@@ -1033,10 +1091,11 @@ export default function App() {
         />
       )}
 
-      {(hud.phase === 'intro' ||
-        hud.phase === 'countdown' ||
-        hud.phase === 'playing' ||
-        hud.phase === 'paused') && (
+      {actionParkourLocId === null &&
+        (hud.phase === 'intro' ||
+          hud.phase === 'countdown' ||
+          hud.phase === 'playing' ||
+          hud.phase === 'paused') && (
         <GameHud
           hud={hud}
           progressFillRef={progressFillRef}
@@ -1115,15 +1174,34 @@ export default function App() {
         />
       )}
 
-      {activeModal === 'career_100' && (
-        <CareerWorldsModal
+      {activeModal === 'career_100' && actionParkourLocId === null && (
+        <ParkourLocationsModal
           walletCoins={walletCoins}
-          unlockedStageIndex={effectiveCareerUnlockedStage}
-          worldStagesMap={effectiveCareerWorldStages}
-          onPlayStage={handlePlayCareerStage}
-          onUnlockWorld={handleUnlockCareerWorld}
-          previewUnlockAll={previewUnlockAll}
+          clearedLocations={clearedParkourLocs}
+          onPlayLocation={(locId) => {
+            setActiveModal('none');
+            setActionParkourLocId(locId);
+          }}
           onClose={() => setActiveModal('none')}
+        />
+      )}
+
+      {actionParkourLocId !== null && (
+        <ActionParkourView
+          locationId={actionParkourLocId}
+          audioSettings={audioSettings}
+          showOnScreenButtons={showOnScreenButtons}
+          onToggleAudio={handleToggleAudio}
+          onCompleteLocation={handleCompleteActionParkour}
+          onSelectLocation={(locId) => setActionParkourLocId(locId)}
+          onOpenLocationsModal={() => {
+            setActionParkourLocId(null);
+            setActiveModal('career_100');
+          }}
+          onExitToLobby={() => {
+            setActionParkourLocId(null);
+            setActiveModal('none');
+          }}
         />
       )}
 
